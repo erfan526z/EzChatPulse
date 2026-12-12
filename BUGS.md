@@ -36,7 +36,7 @@
 | CP-24 | **Profile card was invisible.** `.modal-overlay` starts at `opacity: 0` and only becomes visible with `.show`; the profile built its own overlay and never added it, so clicking a name underlined it and drew nothing. The card was in the DOM the whole time — which is exactly what the first verification checked, so it passed locally and shipped broken. Now rendered through the shared `openModal()` helper, and the check asserts real visibility (overlay opacity, box size, hit-test at the card's centre) instead of DOM presence | 🔺 serious | UI | ✅ verified | profiles round |
 | CP-25 | **Profile picture looked missing.** The blob loaded fine, but the avatar element already carried an inline `background` shorthand (the initials gradient) which pins `background-size: auto` — and inline beats any class rule. Setting only `background-image` afterwards drew a 512 px photo at 1:1 anchored top-left inside a 36–84 px circle, so it read as "no picture". Now the whole shorthand is replaced (`url(...) center / cover no-repeat`); the check asserts computed `background-size` is `cover` and a screenshot of the real file is inspected | 🔸 minor | UI | ✅ verified | profiles round |
 
-**34/34 closed**. The next CP number to use: **CP-42**.
+**37/37 closed**. The next CP number to use: **CP-45**.
 
 ### Reported by the user (Nov 2026, phone note — transcribed in
 `chatpulse-stuff/notes/user-bug-list-01.md`)
@@ -376,3 +376,28 @@ in a test). Server-only change, so the web bundle is byte-identical
 (`index-e1PbDOkz.js` stayed). Smoke-checked after restart: `/api/registration-policy`
 answers, a bad-credential login still returns 401, unauthenticated `/api/chats`
 still returns 401, migration 13, 17 users, 400 messages.
+
+## CP-42 — changing the password left every other session alive · FIXED
+
+Stateless JWTs had no revocation path: a password change (or a reset) left tokens
+minted earlier working for up to seven days. Fixed as part of the reset work —
+`users.token_version` (migration v14) is signed into the session token and checked
+in `requireAuth`; reset and password change both bump it. The password-change
+screen keeps its own device signed in by adopting the fresh token the server
+returns. Locked by a test: after a change, the old token gets 401 and the returned
+one gets 200.
+
+## CP-43 — the login screen failed to boot (TDZ on the new forgot-password block) · FIXED
+
+Introduced while adding the reset affordance: the initial `applyTab(false)` call
+sat above the `const forgotLink` declarations it now references, so the module
+threw `Cannot access 'forgotLink' before initialization` on load and the whole
+login screen stayed blank. Caught by the browser suite — the same class of failure
+as CP-39, which is why that suite now renders the real sign-in screen instead of
+logging in with a token.
+
+## CP-44 — the reset success state deleted its own confirmation · FIXED
+
+On success the page replaced the form's innerHTML, which also removed the message
+element it had just written to, so the person saw no confirmation. It now replaces
+the card with a "Password changed" panel and the link back to the app.
