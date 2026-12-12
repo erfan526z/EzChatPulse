@@ -401,3 +401,20 @@ logging in with a token.
 On success the page replaced the form's innerHTML, which also removed the message
 element it had just written to, so the person saw no confirmation. It now replaces
 the card with a "Password changed" panel and the link back to the app.
+
+### Deployed 2026-12-12 20:28 — password reset live
+
+- rollback `/opt/chatpulse-rollback-20261212-2028.tgz` · DB snapshot
+  `data/backups/pre-migration-20261212-2028.sqlite` (taken *before* the migration)
+- **migration 14 applied**: `users.token_version`, `reset_token_hash`,
+  `reset_token_exp` all present; `token_version` is 0 for every account, so the
+  deploy logged nobody out
+- bundle `index-uQ4InmRl.js`; service active; no errors in the journal
+- live smoke: `/api/health` ok · forgot-password with an unknown address answers
+  `{"ok":true}` (neutral) · a bogus reset token is refused at both the API (400)
+  and the page (400, "This link is no longer valid") · unauthenticated `/chats`
+  still 401 · the sign-in screen renders with "Forgot your password?" and opens
+  the address field, no console errors
+- **not yet exercised on production**: a full reset with a real address. The flow
+  is covered by 8 tests and by a browser run against a throwaway account locally;
+  the first real use will be a real user's.
