@@ -291,10 +291,14 @@ silenced 11 of 16 with no path back.
    `/api/registration-policy` → `{"open":true,"emailRequired":true}`,
    signup without an address → 400, 16/16 accounts grandfathered.
 
-**Not verified:** a live send. The Resend key authenticates (its 401 on
-`/domains` is the documented send-only scope) and 5 of the 6 accounts with an
-address were verified in the past, but no message was sent during this deploy.
-If a send fails for a new signup, the recovery path is the composer banner
+**Verified end to end on 2026-12-12** by a real signup from a real person:
+signup accepted → sending refused while unverified → confirmation mail arrived →
+link accepted → sending worked. Server-side evidence, metadata only: 1 account
+created since the flip, `email_verified = 1`, `verification_exempt = 0` (so the
+link did the work, not the grandfathering), and exactly 1 message stored — the
+one sent after activation; the refused attempt left no row.
+
+Recovery path remains for a failed send: the composer banner
 ("Resend verification") plus `POST /api/admin/users/:id/verify-email`.
 
 ## CP-39 — the Sign in button did nothing at all · FIXED (critical, regression)
