@@ -29,6 +29,8 @@ function captchaPolicy(db: ReturnType<typeof getDb>): { enabled: boolean; thresh
 const cooldowns = new Map<string, number>(); // username → locked until (ms)
 const COOLDOWN_BASE_MS = 60_000;
 const COOLDOWN_MAX_MS = 15 * 60_000;
+/** failures tolerated past the captcha threshold before the lockout starts */
+const COOLDOWN_GRACE = 3;
 
 function cooldownLeftMs(key: string): number {
   const until = cooldowns.get(key) ?? 0;
@@ -184,9 +186,8 @@ router.post('/login', authLimiter, wrap(async (req, res) => {
     if (policy.enabled && policy.threshold > 0 && count >= policy.threshold) {
       // a few more failures past the captcha threshold start a real cooldown,
       // so a captcha-solving script still cannot grind the password
-      const grace = 3;
-      if (count >= policy.threshold + grace) {
-        const ms = startCooldown(key, count - policy.threshold - grace + 1);
+      if (count >= policy.threshold + COOLDOWN_GRACE) {
+        const ms = startCooldown(key, count - policy.threshold - COOLDOWN_GRACE + 1);
         const sec = Math.ceil(ms / 1000);
         res.setHeader('retry-after', String(sec));
         res.status(429).json({
