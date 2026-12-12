@@ -370,3 +370,9 @@ cooldown is not.
 - server dependencies reinstalled with `npm ci`; audit clean on the box
 - bundle `index-e1PbDOkz.js`; journal capped at 3 G; kernel 6.8.0-155 after reboot
 - live: site 200, admin 200, http→301, no `ADMIN_USERNAMES` on the page
+
+**18:04 — refactor deployed** (`3fa76c9`: named `COOLDOWN_GRACE`, one fetch helper
+in a test). Server-only change, so the web bundle is byte-identical
+(`index-e1PbDOkz.js` stayed). Smoke-checked after restart: `/api/registration-policy`
+answers, a bad-credential login still returns 401, unauthenticated `/api/chats`
+still returns 401, migration 13, 17 users, 400 messages.
