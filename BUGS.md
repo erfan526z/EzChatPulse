@@ -418,3 +418,7 @@ the card with a "Password changed" panel and the link back to the app.
 - **not yet exercised on production**: a full reset with a real address. The flow
   is covered by 8 tests and by a browser run against a throwaway account locally;
   the first real use will be a real user's.
+
+**20:41 — client follow-up deployed** (`index-BzogzeH8.js`): the reset panel now
+leads with what it does and can be dismissed back to sign-in. Verified live:
+hint text present, "Back to sign in" restores the link, no console errors.
