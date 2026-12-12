@@ -102,6 +102,15 @@ const openChat = async (page, name) => {
     JSON.stringify(answer),
   );
 
+  // and it can be dismissed without reloading the page
+  await page.click('#btn-forgot-cancel');
+  await page.waitForTimeout(200);
+  check('the reset panel can be dismissed back to sign-in', await page.evaluate(() => {
+    const box = document.querySelector('#forgot-box');
+    const link = document.querySelector('#forgot-link');
+    return box.classList.contains('hidden') && !link.classList.contains('hidden');
+  }));
+
   // the landing page refuses a dead link without showing a form
   const dead = await page.goto(`${API}/reset?token=not-a-real-token`, { waitUntil: 'domcontentloaded' });
   const deadText = await page.evaluate(() => document.body.innerText);

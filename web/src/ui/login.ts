@@ -36,8 +36,10 @@ export function mountLogin(onSuccess: () => void): void {
           <button type="button" id="btn-forgot" class="link-btn">Forgot your password?</button>
         </p>
         <div id="forgot-box" class="hidden">
+          <p class="login-hint">We'll email you a link to choose a new password.</p>
           <input id="f-forgot-email" type="email" placeholder="Email on your account" maxlength="254" autocomplete="email" />
           <button type="button" id="btn-forgot-send" class="link-btn">Send reset link</button>
+          <button type="button" id="btn-forgot-cancel" class="link-btn link-btn-muted">Back to sign in</button>
           <p class="login-hint" id="forgot-msg"></p>
         </div>
       </form>
@@ -132,6 +134,13 @@ export function mountLogin(onSuccess: () => void): void {
     forgotBox.classList.toggle('hidden');
     forgotLink.classList.add('hidden');
     if (!forgotBox.classList.contains('hidden')) forgotEmail.focus();
+  });
+
+  root.querySelector<HTMLButtonElement>('#btn-forgot-cancel')!.addEventListener('click', () => {
+    forgotBox.classList.add('hidden');
+    forgotLink.classList.remove('hidden');
+    forgotMsg.textContent = '';
+    forgotEmail.value = '';
   });
 
   forgotSend.addEventListener('click', async () => {

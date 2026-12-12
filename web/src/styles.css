@@ -3103,6 +3103,14 @@ button.set-row {
   text-decoration: underline;
 }
 
+.link-btn-muted {
+  color: var(--text-3);
+}
+
+.link-btn-muted:hover {
+  color: var(--text-2);
+}
+
 .link-btn:disabled {
   opacity: 0.55;
   cursor: default;
