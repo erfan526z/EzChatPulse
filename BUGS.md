@@ -36,7 +36,7 @@
 | CP-24 | **Profile card was invisible.** `.modal-overlay` starts at `opacity: 0` and only becomes visible with `.show`; the profile built its own overlay and never added it, so clicking a name underlined it and drew nothing. The card was in the DOM the whole time — which is exactly what the first verification checked, so it passed locally and shipped broken. Now rendered through the shared `openModal()` helper, and the check asserts real visibility (overlay opacity, box size, hit-test at the card's centre) instead of DOM presence | 🔺 serious | UI | ✅ verified | profiles round |
 | CP-25 | **Profile picture looked missing.** The blob loaded fine, but the avatar element already carried an inline `background` shorthand (the initials gradient) which pins `background-size: auto` — and inline beats any class rule. Setting only `background-image` afterwards drew a 512 px photo at 1:1 anchored top-left inside a 36–84 px circle, so it read as "no picture". Now the whole shorthand is replaced (`url(...) center / cover no-repeat`); the check asserts computed `background-size` is `cover` and a screenshot of the real file is inspected | 🔸 minor | UI | ✅ verified | profiles round |
 
-**32/32 closed**. The next CP number to use: **CP-40**.
+**34/34 closed**. The next CP number to use: **CP-42**.
 
 ### Reported by the user (Nov 2026, phone note — transcribed in
 `chatpulse-stuff/notes/user-bug-list-01.md`)
@@ -333,3 +333,36 @@ section must `disabled` its fields.
 - verified live: policy-aware form ("Email (required)" placeholder), **no**
   hidden required fields, clicking Sign in issues a POST → 401 →
   "Invalid username or password" on screen
+
+## CP-40 — dependencies carried 5 advisories, 2 reachable · FIXED
+
+`npm audit` after the audit: multer 2.2.0 (five DoS/leak advisories), body-parser
+1.20.6 via express (DoS via trailing bytes after a compressed body — reachable
+pre-auth on every JSON POST), qs 6.15.3 (array-limit bypass), proxy-addr 2.0.7
+(IP spoofing; inert because the app never sets `trust proxy`), nanoid and
+concurrently (dev-only).
+
+Fixed by `multer@2.5.0`, `express@4.22.3`, and `overrides` for body-parser 1.20.9
+/ qs 6.16.3 / proxy-addr 2.0.8. Declaring overrides without regenerating the
+lockfile silently keeps the old tree — `npm ci` on the server confirmed the real
+versions. **`npm audit` → 0 vulnerabilities.**
+
+## CP-41 — the admin page could not answer the captcha it triggered · FIXED
+
+The login endpoint has required a captcha after failed attempts since S1, but
+`admin-page.html` posted only username+password — so once the threshold tripped,
+the admin was locked out with no way to solve the challenge. It also printed
+`ADMIN_USERNAMES` twice, telling a visitor which env var holds the allowlist.
+
+Fixed: captcha slot in the login box (SVG from `/api/captcha`, answer field,
+refresh), and the page now names nothing. Server side, the login ladder escalates
+beyond the captcha: `threshold+3` failures → 429 with `Retry-After`, 60 s
+doubling to 15 min, cleared on success — a captcha is solvable by a script, a
+cooldown is not.
+
+### Deployed 2026-12-12 17:44 (then rebooted 17:47)
+
+- rollback `/opt/chatpulse-rollback-20261212-1744.tgz` + matching DB snapshot
+- server dependencies reinstalled with `npm ci`; audit clean on the box
+- bundle `index-e1PbDOkz.js`; journal capped at 3 G; kernel 6.8.0-155 after reboot
+- live: site 200, admin 200, http→301, no `ADMIN_USERNAMES` on the page
