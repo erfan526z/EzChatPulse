@@ -71,6 +71,33 @@ const openChat = async (page, name) => {
 };
 
 
+
+// ── the admin page: no hints, and it can answer a captcha ────────────────
+{
+  const API = process.env.API_BASE ?? 'https://localhost:8443';
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  const res = await page.goto(`${API}/admin`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  const admin = await page.evaluate(() => {
+    const captcha = document.querySelector('#a-captcha');
+    return {
+      status: document.title,
+      hasLogin: Boolean(document.querySelector('#login-box')),
+      captchaPresent: Boolean(captcha),
+      captchaHidden: captcha ? captcha.classList.contains('hidden') : null,
+      leaksAllowlist: /ADMIN_USERNAMES/i.test(document.body.innerText),
+      sub: document.querySelector('.sub')?.textContent?.trim() ?? '',
+    };
+  });
+  check('admin page serves', res?.status() === 200 && admin.hasLogin, admin.sub);
+  check('admin page does not advertise the admin allowlist', admin.leaksAllowlist === false);
+  check('admin page carries a (hidden) captcha slot for the login ladder', admin.captchaPresent && admin.captchaHidden === true);
+  check('no JS errors (admin page)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── sign-in actually submits (a hidden required field used to kill it) ───
 {
   // no token: this is the real login screen, policy fetch included

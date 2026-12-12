@@ -25,6 +25,24 @@ function captchaPolicy(db: ReturnType<typeof getDb>): { enabled: boolean; thresh
   return { enabled, threshold };
 }
 
+/** Escalating lockout: failures beyond the captcha threshold start a cooldown. */
+const cooldowns = new Map<string, number>(); // username → locked until (ms)
+const COOLDOWN_BASE_MS = 60_000;
+const COOLDOWN_MAX_MS = 15 * 60_000;
+
+function cooldownLeftMs(key: string): number {
+  const until = cooldowns.get(key) ?? 0;
+  return until > Date.now() ? until - Date.now() : 0;
+}
+
+/** 60s, 120s, 240s … capped at 15 min. */
+function startCooldown(key: string, overshoot: number): number {
+  const ms = Math.min(COOLDOWN_BASE_MS * 2 ** Math.max(0, overshoot - 1), COOLDOWN_MAX_MS);
+  if (cooldowns.size > FAILURE_MAX_KEYS) cooldowns.clear();
+  cooldowns.set(key, Date.now() + ms);
+  return ms;
+}
+
 function failureCount(key: string): number {
   const state = loginFailures.get(key);
   if (!state) return 0;
@@ -129,6 +147,18 @@ router.post('/login', authLimiter, wrap(async (req, res) => {
 
   const policy = captchaPolicy(db);
   const key = String(username).trim().toLowerCase();
+
+  const waitMs = cooldownLeftMs(key);
+  if (waitMs > 0) {
+    const sec = Math.ceil(waitMs / 1000);
+    res.setHeader('retry-after', String(sec));
+    res.status(429).json({
+      error: `Too many failed attempts — try again in ${sec}s`,
+      retryAfterSec: sec,
+    });
+    return;
+  }
+
   const failures = failureCount(key);
   const requiresCaptcha = policy.enabled && policy.threshold > 0 && failures >= policy.threshold;
 
@@ -147,10 +177,26 @@ router.post('/login', authLimiter, wrap(async (req, res) => {
   try {
     const result = login(db, username, password);
     loginFailures.delete(key);
+    cooldowns.delete(key);
     res.json({ ...result, user: { ...result.user, online: isOnline(result.user.id) } });
   } catch (err) {
     const count = recordFailure(key);
     if (policy.enabled && policy.threshold > 0 && count >= policy.threshold) {
+      // a few more failures past the captcha threshold start a real cooldown,
+      // so a captcha-solving script still cannot grind the password
+      const grace = 3;
+      if (count >= policy.threshold + grace) {
+        const ms = startCooldown(key, count - policy.threshold - grace + 1);
+        const sec = Math.ceil(ms / 1000);
+        res.setHeader('retry-after', String(sec));
+        res.status(429).json({
+          error: `Too many failed attempts — try again in ${sec}s`,
+          retryAfterSec: sec,
+          captchaRequired: true,
+          captcha: createChallenge(),
+        });
+        return;
+      }
       // hand back a challenge so the client can render it immediately
       res.status((err as { statusCode?: number }).statusCode ?? 401).json({
         error: 'Invalid username or password — captcha required from now on',

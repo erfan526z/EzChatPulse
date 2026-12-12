@@ -69,6 +69,11 @@
   }
   .hidden { display: none !important; }
   #login-box { max-width: 320px; margin: 80px auto; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+  #a-captcha { display: flex; flex-direction: column; gap: 8px; }
+  #a-captcha.hidden { display: none; }
+  .captcha-img { background: #fff; border-radius: 8px; padding: 6px; display: flex; justify-content: center; }
+  .captcha-row { display: flex; gap: 8px; }
+  .captcha-row input { flex: 1; }
   #login-box h2 { margin: 0; font-size: 18px; }
   .toast { position: fixed; bottom: 20px; right: 20px; background: var(--panel); border: 1px solid var(--border); padding: 12px 16px; border-radius: 12px; font-size: 13.5px; z-index: 10; }
   .muted { color: var(--muted); }
@@ -77,14 +82,21 @@
 <body>
 <div class="wrap">
   <h1>EzChatPulse Admin</h1>
-  <div class="sub">Monitor &amp; manage — only accessible to users on the <code>ADMIN_USERNAMES</code> list.</div>
+  <div class="sub">Monitor &amp; manage.</div>
 
   <div id="login-box">
     <h2>Sign in</h2>
     <input id="a-user" placeholder="Username" autocomplete="username" />
     <input id="a-pass" type="password" placeholder="Password" autocomplete="current-password" />
     <button id="a-login">Sign in</button>
-    <div class="muted" style="font-size:12px">Must be an admin account (set via ADMIN_USERNAMES env).</div>
+    <div id="a-captcha" class="hidden">
+      <div id="a-captcha-img" class="captcha-img"></div>
+      <div class="captcha-row">
+        <input id="a-captcha-input" placeholder="Answer" inputmode="numeric" autocomplete="off" />
+        <button id="a-captcha-refresh" type="button" title="New challenge" aria-label="New challenge">↻</button>
+      </div>
+    </div>
+    <div id="a-cooldown" class="muted hidden" style="font-size:12px"></div>
   </div>
 
   <div id="app" class="hidden">
@@ -493,15 +505,72 @@
     }
   });
 
+  // The server asks for a captcha after a few failed attempts and then locks
+  // the account name for an increasing cooldown. Without this the page could
+  // not answer the challenge at all — the admin would simply be locked out.
+  let challenge = null;
+  function showCaptcha(c) {
+    challenge = c;
+    $('#a-captcha-img').innerHTML = c.svg;
+    $('#a-captcha').classList.remove('hidden');
+    $('#a-captcha-input').value = '';
+    $('#a-captcha-input').focus();
+  }
+  function clearCaptcha() {
+    challenge = null;
+    $('#a-captcha').classList.add('hidden');
+    $('#a-captcha-img').innerHTML = '';
+  }
+  $('#a-captcha-refresh').addEventListener('click', async () => {
+    try {
+      showCaptcha(await (await fetch('/api/captcha')).json());
+    } catch (e) {
+      toast('Could not load a new challenge', true);
+    }
+  });
+
+  function startCooldown(sec) {
+    const el = $('#a-cooldown');
+    const btn = $('#a-login');
+    let left = sec;
+    btn.disabled = true;
+    el.classList.remove('hidden');
+    const tick = () => {
+      if (left <= 0) {
+        el.classList.add('hidden');
+        btn.disabled = false;
+        return;
+      }
+      el.textContent = `Too many attempts — try again in ${left}s`;
+      left -= 1;
+      setTimeout(tick, 1000);
+    };
+    tick();
+  }
+
   $('#a-login').addEventListener('click', async () => {
     try {
+      const payload = { username: $('#a-user').value, password: $('#a-pass').value };
+      if (challenge) {
+        payload.captchaToken = challenge.token;
+        payload.captchaAnswer = $('#a-captcha-input').value.trim();
+      }
       const res = await fetch('/api/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ username: $('#a-user').value, password: $('#a-pass').value }),
+        body: JSON.stringify(payload),
       });
       const body = await res.json();
-      if (!res.ok) throw new Error(body.error || 'Login failed');
+      if (res.status === 429) {
+        if (body.captcha) showCaptcha(body.captcha);
+        startCooldown(Number(body.retryAfterSec) || 60);
+        return;
+      }
+      if (!res.ok) {
+        if (body.captchaRequired && body.captcha) showCaptcha(body.captcha);
+        throw new Error(body.error || 'Login failed');
+      }
+      clearCaptcha();
       // verify admin rights before storing the token
       localStorage.setItem(TOKEN_KEY, body.token);
       const probe = await api('/api/admin/stats');

@@ -16,9 +16,9 @@
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "better-sqlite3": "^12.11.1",
-    "express": "^4.22.2",
+    "express": "^4.22.3",
     "jsonwebtoken": "^9.0.3",
-    "multer": "^2.2.0",
+    "multer": "^2.5.0",
     "sharp": "^0.35.5",
     "ws": "^8.21.1"
   },
