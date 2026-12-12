@@ -2,7 +2,7 @@ import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import type { Request, Response, NextFunction } from 'express';
 import { config } from './config.js';
-import type { Db } from './db.js';
+import { getDb, type Db } from './db.js';
 import { BadRequest, Conflict, Unauthorized } from './errors.js';
 
 const SALT_ROUNDS = 10;
@@ -144,7 +144,7 @@ export function register(
     .run(username, displayName, hash, now, cleanEmail || null);
 
   const user = toDTO({ id: Number(info.lastInsertRowid), username, display_name: displayName, created_at: now });
-  const token = jwt.sign({ sub: user.id }, config.jwtSecret, { expiresIn: '7d' });
+  const token = signSession(user.id, 0);
   return { token, user };
 }
 
@@ -155,16 +155,26 @@ export function login(
   password: string,
 ): { token: string; user: UserDTO } {
   const row = db
-    .prepare('SELECT id, username, display_name, password_hash, created_at, avatar_file_id FROM users WHERE username = ?')
+    .prepare(
+      'SELECT id, username, display_name, password_hash, created_at, avatar_file_id, token_version FROM users WHERE username = ?',
+    )
     .get(username) as
-    | { id: number; username: string; display_name: string; password_hash: string; created_at: number; avatar_file_id: number | null }
+    | {
+        id: number;
+        username: string;
+        display_name: string;
+        password_hash: string;
+        created_at: number;
+        avatar_file_id: number | null;
+        token_version: number;
+      }
     | undefined;
 
   if (!row) throw new Unauthorized('Invalid username or password');
   if (!bcrypt.compareSync(password, row.password_hash)) throw new Unauthorized('Invalid username or password');
 
   const user = toDTO(row);
-  const token = jwt.sign({ sub: user.id }, config.jwtSecret, { expiresIn: '7d' });
+  const token = signSession(user.id, row.token_version ?? 0);
   return { token, user };
 }
 
@@ -189,14 +199,25 @@ export function updateDisplayName(db: Db, userId: number, displayName: string): 
   return user;
 }
 
-export function changePassword(db: Db, userId: number, current: string, next: string): void {
-  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId) as
-    | { password_hash: string }
+/**
+ * Change the password and revoke every other session. Returns a fresh token for
+ * the caller so the device that made the change stays signed in while the rest
+ * are logged out.
+ */
+export function changePassword(db: Db, userId: number, current: string, next: string): string {
+  const row = db.prepare('SELECT password_hash, token_version FROM users WHERE id = ?').get(userId) as
+    | { password_hash: string; token_version: number }
     | undefined;
   if (!row) throw new Unauthorized('User not found');
   if (!bcrypt.compareSync(current, row.password_hash)) throw new BadRequest('Current password is incorrect');
   if (next.length < 8) throw new BadRequest('New password must be at least 8 characters');
-  db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(bcrypt.hashSync(next, SALT_ROUNDS), userId);
+  const version = (row.token_version ?? 0) + 1;
+  db.prepare('UPDATE users SET password_hash = ?, token_version = ? WHERE id = ?').run(
+    bcrypt.hashSync(next, SALT_ROUNDS),
+    version,
+    userId,
+  );
+  return signSession(userId, version);
 }
 
 /**
@@ -278,6 +299,15 @@ export function searchUsers(db: Db, query: string, opts: { strict?: boolean } = 
   return rows.map(toDTO);
 }
 
+/**
+ * Session tokens carry the account's token version. Bumping that column (on a
+ * password reset or change) invalidates every token minted before it, which is
+ * the only way a stateless JWT can be revoked.
+ */
+export function signSession(userId: number, tokenVersion: number): string {
+  return jwt.sign({ sub: userId, tv: tokenVersion }, config.jwtSecret, { expiresIn: '7d' });
+}
+
 // ── Express middleware ─────────────────────────────────────────────────
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
@@ -289,6 +319,13 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     const payload = jwt.verify(header.slice(7), config.jwtSecret) as jwt.JwtPayload;
     const sub = Number(payload.sub);
     if (!Number.isInteger(sub)) throw new Error('invalid sub');
+    // tokens issued before v14 carry no version; they count as 0
+    const claimed = typeof payload.tv === 'number' ? payload.tv : 0;
+    const row = getDb().prepare('SELECT token_version FROM users WHERE id = ?').get(sub) as
+      | { token_version: number }
+      | undefined;
+    if (!row) throw new Error('unknown user');
+    if ((row.token_version ?? 0) !== claimed) throw new Error('session revoked');
     req.userId = sub;
     next();
   } catch {

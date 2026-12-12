@@ -72,6 +72,48 @@ const openChat = async (page, name) => {
 
 
 
+
+// ── forgot password: the affordance, the neutral answer, the landing page ──
+{
+  const API = process.env.API_BASE ?? 'https://localhost:8443';
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, ignoreHTTPSErrors: true });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('#login-form', { timeout: 20000 });
+
+  check('sign-in offers a password reset', await page.evaluate(() => Boolean(document.querySelector('#btn-forgot'))));
+  await page.click('#btn-forgot');
+  await page.waitForTimeout(200);
+  check('it asks for the account address', await page.evaluate(() => {
+    const box = document.querySelector('#forgot-box');
+    return Boolean(box && !box.classList.contains('hidden') && document.querySelector('#f-forgot-email'));
+  }));
+
+  // an address with no account must look identical to one that exists
+  await page.fill('#f-forgot-email', 'nobody-at-all@example.com');
+  await page.click('#btn-forgot-send');
+  await page.waitForTimeout(1200);
+  const answer = await page.evaluate(() => document.querySelector('#forgot-msg')?.textContent?.trim() ?? '');
+  check(
+    'unknown address gets the neutral answer',
+    /if that address has an account/i.test(answer),
+    JSON.stringify(answer),
+  );
+
+  // the landing page refuses a dead link without showing a form
+  const dead = await page.goto(`${API}/reset?token=not-a-real-token`, { waitUntil: 'domcontentloaded' });
+  const deadText = await page.evaluate(() => document.body.innerText);
+  check(
+    'a dead reset link explains itself and offers no form',
+    dead?.status() === 400 && /no longer valid/i.test(deadText) && !(await page.evaluate(() => Boolean(document.querySelector('#f')))),
+    `status ${dead?.status()}`,
+  );
+  check('no JS errors (forgot password)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── the admin page: no hints, and it can answer a captcha ────────────────
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';
@@ -133,7 +175,9 @@ const openChat = async (page, name) => {
   check('login form is valid once filled', valid);
 
   await page.click('#login-submit');
-  await page.waitForSelector('.chat-item', { timeout: 15000 }).catch(() => {});
+  // generous: this runs right after a login, and a freshly restarted API can be
+  // slower than the steady state (a 15 s wait flaked once on a cold dev stack)
+  await page.waitForSelector('.chat-item', { timeout: 25000 }).catch(() => {});
   check('clicking Sign in issues a login request', posts.length === 1, `${posts.length} request(s)`);
   check(
     'and the app actually loads',

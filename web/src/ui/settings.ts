@@ -542,8 +542,10 @@ export function openSettings(): void {
     }
     pwSave.disabled = true;
     try {
-      await api.updateMe({ currentPassword: current, newPassword: next });
-      toast('Password changed', 'info');
+      const updated = await api.updateMe({ currentPassword: current, newPassword: next });
+      // the server rotated the session version; keep this device signed in
+      if (updated?.token) setToken(updated.token);
+      toast('Password changed — other devices were signed out', 'info');
       pwNew.querySelector<HTMLInputElement>('#set-pw-new')!.value = '';
       pwConfirm.querySelector<HTMLInputElement>('#set-pw-confirm')!.value = '';
       pwCurrent.querySelector<HTMLInputElement>('#set-pw-current')!.value = '';

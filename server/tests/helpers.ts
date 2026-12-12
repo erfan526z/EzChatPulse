@@ -13,6 +13,7 @@ import captchaRoutes from '../src/api/captcha_routes.js';
 import { handleConnection } from '../src/ws/handler.js';
 import { noStoreApi } from '../src/api-cache.js';
 import { gzipJson } from '../src/api-compress.js';
+import { resetPageHandler } from '../src/pages/reset.js';
 
 export interface TestContext {
   app: express.Express;
@@ -34,6 +35,7 @@ export function createTestContext(): Promise<TestContext> {
   app.use('/api', noStoreApi); // same policy as production
   app.use('/api', gzipJson); // same policy as production
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
+  app.get('/reset', resetPageHandler); // same handler as production
   app.use('/api', authRoutes);
   app.use('/api', chatRoutes);
   app.use('/api', fileRoutes);

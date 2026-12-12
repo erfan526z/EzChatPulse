@@ -8,6 +8,7 @@ import { config } from '../config.js';
 import { BadRequest } from '../errors.js';
 import { createChallenge, verifyChallenge } from '../services/captcha.js';
 import { sendVerificationEmail, requireVerifiedEmailSetting } from '../services/verification.js';
+import { requestPasswordReset, resetPassword } from '../services/password-reset.js';
 
 const router = Router();
 
@@ -210,6 +211,38 @@ router.post('/login', authLimiter, wrap(async (req, res) => {
   }
 }));
 
+/**
+ * Ask for a reset link. The answer is identical whether or not the address
+ * exists — telling the difference would turn this into an account enumerator.
+ * A "slow down" reply is the only exception, and only for a caller who already
+ * made a recent request.
+ */
+router.post('/auth/forgot-password', authLimiter, wrap(async (req, res) => {
+  const { email } = req.body ?? {};
+  if (typeof email !== 'string' || !email.trim()) {
+    res.status(400).json({ error: 'Enter the email address on your account' });
+    return;
+  }
+  try {
+    await requestPasswordReset(getDb(), email);
+  } catch (err) {
+    // cooldown is actionable feedback, not an enumeration signal
+    if (err instanceof BadRequest) {
+      res.status(err.statusCode).json({ error: err.message });
+      return;
+    }
+    throw err;
+  }
+  res.json({ ok: true });
+}));
+
+/** Consume a reset link and set the new password. Public: the link is the credential. */
+router.post('/auth/reset-password', authLimiter, wrap(async (req, res) => {
+  const { token, password } = req.body ?? {};
+  resetPassword(getDb(), token, password);
+  res.json({ ok: true });
+}));
+
 router.get('/me', requireAuth, wrap(async (req, res) => {
   const db = getDb();
   const user = getPrivateUser(db, req.userId);
@@ -272,9 +305,11 @@ router.patch('/me', requireAuth, wrap(async (req, res) => {
     privateUser = getPrivateUser(getDb(), userId)!;
     changed = true;
   }
+  let freshToken: string | undefined;
   if (newPassword !== undefined) {
     if (typeof currentPassword !== 'string') throw new BadRequest('currentPassword is required to change the password');
-    changePassword(getDb(), userId, currentPassword, newPassword);
+    // revokes every other session; this one keeps going with the new token
+    freshToken = changePassword(getDb(), userId, currentPassword, newPassword);
     changed = true;
   }
   if (email !== undefined) {
@@ -291,7 +326,10 @@ router.patch('/me', requireAuth, wrap(async (req, res) => {
     // public DTO only — email never leaves this server in broadcasts
     broadcastUserUpdate(userId, { t: 'user.updated', user: getUserById(getDb(), userId) });
   }
-  res.json({ user: { ...privateUser, online: isOnline(privateUser.id) } });
+  res.json({
+    user: { ...privateUser, online: isOnline(privateUser.id) },
+    ...(freshToken ? { token: freshToken } : {}),
+  });
 }));
 
 export default router;

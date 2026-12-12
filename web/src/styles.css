@@ -3086,3 +3086,25 @@ button.set-row {
   font-size: var(--fs-12);
   color: var(--text-3);
 }
+
+/* inline text button used by the sign-in screen (forgot password) */
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: inherit;
+  cursor: pointer;
+  text-decoration: none;
+}
+
+.link-btn:hover {
+  text-decoration: underline;
+}
+
+.link-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+  text-decoration: none;
+}

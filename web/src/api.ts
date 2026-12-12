@@ -75,6 +75,20 @@ export const api = {
   captcha: () => request<CaptchaChallenge>('/api/captcha'),
   registrationPolicy: () => request<{ open: boolean; emailRequired: boolean }>('/api/registration-policy'),
 
+  forgotPassword: (email: string) =>
+    request<{ ok: true }>('/api/auth/forgot-password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email }),
+    }),
+
+  resetPassword: (token: string, password: string) =>
+    request<{ ok: true }>('/api/auth/reset-password', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, password }),
+    }),
+
   register: (username: string, displayName: string, password: string, captcha?: CaptchaAnswer, email?: string) =>
     request<Session>('/api/register', {
       method: 'POST',
@@ -112,7 +126,7 @@ export const api = {
     avatarFileId?: number | null;
     accent?: string | null;
   }) =>
-    request<{ user: UserDTO }>('/api/me', {
+    request<{ user: UserDTO; token?: string }>('/api/me', {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),

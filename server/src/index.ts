@@ -17,6 +17,7 @@ import { handleConnection } from './ws/handler.js';
 import { flushAll } from './presence.js';
 import { startBackupSchedule } from './services/backup.js';
 import { verifyEmailToken } from './services/verification.js';
+import { resetPageHandler } from './pages/reset.js';
 import { mountWebClient } from './static.js';
 import { noStoreApi } from './api-cache.js';
 import { gzipJson } from './api-compress.js';
@@ -89,6 +90,8 @@ app.get('/verify', (req, res) => {
   <a href="${config.appUrl}">Open EzChatPulse</a>
 </div></body></html>`);
 });
+
+app.get('/reset', resetPageHandler);
 
 // Serve the built web client (single deployment: `npm run build && npm start`).
 // Hashed assets are immutable; index.html always revalidates.

@@ -32,6 +32,14 @@ export function mountLogin(onSuccess: () => void): void {
         </div>
         <button type="submit" id="login-submit">Sign in</button>
         <p class="login-error hidden"></p>
+        <p class="login-hint" id="forgot-link">
+          <button type="button" id="btn-forgot" class="link-btn">Forgot your password?</button>
+        </p>
+        <div id="forgot-box" class="hidden">
+          <input id="f-forgot-email" type="email" placeholder="Email on your account" maxlength="254" autocomplete="email" />
+          <button type="button" id="btn-forgot-send" class="link-btn">Send reset link</button>
+          <p class="login-hint" id="forgot-msg"></p>
+        </div>
       </form>
     </div>`;
 
@@ -67,7 +75,6 @@ export function mountLogin(onSuccess: () => void): void {
   /** Current challenge; null = no captcha needed (yet). */
   let challenge: CaptchaChallenge | null = null;
 
-  applyTab(false); // start on Sign in: the hidden register fields must not validate
 
   function showChallenge(c: CaptchaChallenge): void {
     challenge = c;
@@ -113,12 +120,51 @@ export function mountLogin(onSuccess: () => void): void {
    * Disabled controls are exempt from validation and from submission, so the
    * hidden tab is disabled outright.
    */
+  // ── forgot password: ask for an address, say nothing about whether it exists
+  const forgotLink = root.querySelector<HTMLParagraphElement>('#forgot-link')!;
+  const forgotBox = root.querySelector<HTMLDivElement>('#forgot-box')!;
+  const forgotBtn = root.querySelector<HTMLButtonElement>('#btn-forgot')!;
+  const forgotSend = root.querySelector<HTMLButtonElement>('#btn-forgot-send')!;
+  const forgotEmail = root.querySelector<HTMLInputElement>('#f-forgot-email')!;
+  const forgotMsg = root.querySelector<HTMLParagraphElement>('#forgot-msg')!;
+
+  forgotBtn.addEventListener('click', () => {
+    forgotBox.classList.toggle('hidden');
+    forgotLink.classList.add('hidden');
+    if (!forgotBox.classList.contains('hidden')) forgotEmail.focus();
+  });
+
+  forgotSend.addEventListener('click', async () => {
+    const email = forgotEmail.value.trim();
+    if (!email) {
+      forgotMsg.textContent = 'Enter the email address on your account.';
+      return;
+    }
+    forgotSend.disabled = true;
+    forgotMsg.textContent = 'Sending…';
+    try {
+      await api.forgotPassword(email);
+      // identical answer for unknown addresses: no account enumeration here
+      forgotMsg.textContent = 'If that address has an account, a reset link is on its way.';
+      forgotEmail.value = '';
+    } catch (err) {
+      forgotMsg.textContent = err instanceof Error ? err.message : 'Could not send the link';
+    } finally {
+      forgotSend.disabled = false;
+    }
+  });
+
+  // start on Sign in: the hidden register fields must not validate
+  applyTab(false);
+
   function applyTab(isRegister: boolean): void {
     registerFields.classList.toggle('hidden', !isRegister);
     for (const field of registerFields.querySelectorAll<HTMLInputElement>('input')) {
       field.disabled = !isRegister;
     }
     emailInput.required = isRegister && emailRequired;
+    forgotLink.classList.toggle('hidden', isRegister);
+    if (isRegister) forgotBox.classList.add('hidden');
     submitBtn.textContent = isRegister ? 'Create account' : 'Sign in';
     if (isRegister && !challenge) void refreshChallenge();
   }

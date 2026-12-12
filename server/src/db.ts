@@ -107,6 +107,20 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
     },
   },
   {
+    // v14 — password reset: one live link per account, plus a token version so
+    // a reset can end every existing session
+    version: 14,
+    up(db) {
+      const cols = db.prepare('PRAGMA table_info(users)').all() as Array<{ name: string }>;
+      const has = (n: string): boolean => cols.some((c) => c.name === n);
+      if (!has('token_version')) {
+        db.exec('ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0');
+      }
+      if (!has('reset_token_hash')) db.exec('ALTER TABLE users ADD COLUMN reset_token_hash TEXT');
+      if (!has('reset_token_exp')) db.exec('ALTER TABLE users ADD COLUMN reset_token_exp INTEGER');
+    },
+  },
+  {
     // v13 — grandfathering for the email-verification policy.
     // Accounts that already existed when the policy was switched on keep sending:
     // most of them never gave an address, so they could not verify if asked.
