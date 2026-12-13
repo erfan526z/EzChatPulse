@@ -448,3 +448,11 @@ hint text present, "Back to sign in" restores the link, no console errors.
 - carried forward: **add-group's badge is 0.5 off the shared level** by the
   author's choice (its shoulder leaves no room for 1.2 clearance otherwise);
   revisit when the trio is next opened
+
+**15:12 — icon pack completed** (`index-OZL90m7_.js`): drawer rows, settings
+chevrons, the header burger and the edit bar's Save/Cancel now use the pack;
+`i-menu`, `i-settings` and `i-chevron` added (25 symbols). Two layout bugs the
+checks caught on the way: `.drawer-item` was `display:block` so icons stacked
+above labels, and the burger was still a `☰` glyph. 157/157 tests · 74/74 UI
+checks. Lab review board: `ui-lab/08-icon-set.html` (generated from the shipped
+sprite, so it cannot drift).
