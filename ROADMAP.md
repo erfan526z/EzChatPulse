@@ -81,3 +81,9 @@
 ## License
 
 This project uses GPL-3.0 (LICENSE).
+
+## Noted while doing the icons (2026-12-13)
+
+| Item | Note |
+|------|------|
+| Group picture upload | The icon draft lists three upload cases: storage, profile picture when none, and **group picture when none**. Profiles now show a dashed upload affordance when there is no picture; groups have no picture column at all, so the third case needs `chats.avatar_file_id` + upload/replace/remove routes before an affordance would be honest. Pairs naturally with #4. |

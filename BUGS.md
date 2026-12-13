@@ -456,3 +456,10 @@ checks caught on the way: `.drawer-item` was `display:block` so icons stacked
 above labels, and the burger was still a `☰` glyph. 157/157 tests · 74/74 UI
 checks. Lab review board: `ui-lab/08-icon-set.html` (generated from the shipped
 sprite, so it cannot drift).
+
+**15:58 — settings joins the pack** (`index-CexrAPwQ.js`): Edit/Add (pen),
+Delete (recycle bin), both Apply buttons (apply), Account log out (door, red with
+its label), and the draft's "profile image upload when no image" — the avatar slot
+is a dashed 56 px upload target when there is no picture. Two bugs fixed on the
+way: `paintProfile()` overwrote the pick button's children with text on each
+repaint, and danger rows coloured only the label, not the icon. 157/157 · 76/76.
