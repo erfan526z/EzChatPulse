@@ -349,10 +349,12 @@ export function mountChatPane(): void {
     bar.className = 'edit-bar';
     const save = document.createElement('button');
     save.className = 'edit-save';
-    save.textContent = 'Save';
+    save.appendChild(icon('apply', { size: 18 }));
+    save.appendChild(document.createTextNode('Save'));
     const cancel = document.createElement('button');
     cancel.className = 'edit-cancel';
-    cancel.textContent = 'Cancel';
+    cancel.appendChild(icon('cancel', { size: 18 }));
+    cancel.appendChild(document.createTextNode('Cancel'));
     bar.append(save, cancel);
     bubble.append(ta, bar);
     ta.focus();

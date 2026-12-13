@@ -206,6 +206,40 @@ const openChat = async (page, name) => {
     send: Boolean(document.querySelector('#send-btn svg.icon use')),
   }));
   check('conversation carries back, ticks and send icons', chatIcons.back && chatIcons.send && chatIcons.ticks > 0, JSON.stringify(chatIcons));
+
+  // the drawer and settings use the pack too — these were the last two screens
+  // still carrying glyph stand-ins. On a phone the sidebar is hidden while a
+  // conversation is open, so return to the list first.
+  await page.click('#chat-header .back-btn');
+  await page.waitForTimeout(500);
+  await page.click('#btn-drawer');
+  await page.waitForTimeout(500);
+  const drawer = await page.evaluate(() => ({
+    rows: [...document.querySelectorAll('.drawer-item')].map((r) => Boolean(r.querySelector('svg.icon use'))),
+    logout: Boolean(document.querySelector('.drawer-foot svg.icon use, .drawer-foot .icon')),
+    stacked: [...document.querySelectorAll('.drawer-item')].some((r) => {
+      const icon = r.querySelector('svg.icon');
+      const text = [...r.childNodes].find((n) => n.nodeType === 3 && n.textContent.trim());
+      if (!icon || !text) return false;
+      const a = icon.getBoundingClientRect(), b = r.getBoundingClientRect();
+      // icon should sit on the same line as the label, not above it
+      return a.bottom > b.bottom - 2;
+    }),
+  }));
+  check('every drawer row carries an icon', drawer.rows.length > 0 && drawer.rows.every(Boolean), JSON.stringify(drawer.rows));
+  check('drawer icons sit beside their labels', drawer.stacked === false, String(drawer.stacked));
+  check('log out carries the door icon', drawer.logout === true, String(drawer.logout));
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await page.click('#btn-me');
+  await page.waitForTimeout(900);
+  const setIcons = await page.evaluate(() => ({
+    chevrons: document.querySelectorAll('.set-chev svg.icon use').length,
+    glyph: document.body.innerText.includes('›'),
+  }));
+  check('settings chevrons come from the pack', setIcons.chevrons > 0 && !setIcons.glyph, JSON.stringify(setIcons));
+
   check('no JS errors (icon pack)', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }

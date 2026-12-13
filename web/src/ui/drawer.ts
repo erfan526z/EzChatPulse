@@ -1,5 +1,5 @@
 import { store } from '../store';
-import { setIcon } from './icons';
+import { icon, setIcon } from './icons';
 import { pushBackLayer } from './back-stack';
 import { avatarEl } from './format';
 import { openSettings } from './settings';
@@ -43,11 +43,12 @@ export function closeDrawer(): void {
   }, 200);
 }
 
-function navButton(label: string, onClick: () => void): HTMLButtonElement {
+function navButton(iconName: string, label: string, onClick: () => void): HTMLButtonElement {
   const b = document.createElement('button');
   b.type = 'button';
   b.className = 'drawer-item';
-  b.textContent = label;
+  b.appendChild(icon(iconName));
+  b.appendChild(document.createTextNode(label));
   b.addEventListener('click', onClick);
   return b;
 }
@@ -109,11 +110,11 @@ export function openDrawer(host: HTMLElement): void {
   const nav = document.createElement('nav');
   nav.className = 'drawer-nav';
   nav.append(
-    navButton('New group', () => {
+    navButton('add-group', 'New group', () => {
       closeDrawer();
       openCreateGroupModal();
     }),
-    navButton('Settings', () => {
+    navButton('settings', 'Settings', () => {
       closeDrawer();
       openSettings();
     }),
@@ -124,7 +125,8 @@ export function openDrawer(host: HTMLElement): void {
   const logout = document.createElement('button');
   logout.type = 'button';
   logout.className = 'drawer-item danger';
-  logout.textContent = 'Log out';
+  logout.appendChild(icon('leave'));
+  logout.appendChild(document.createTextNode('Log out'));
   logout.addEventListener('click', async () => {
     const ok = await confirmDialog('Log out?', 'You will need your password to sign back in.', 'Log out');
     if (!ok) return;

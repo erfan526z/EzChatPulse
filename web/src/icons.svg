@@ -157,6 +157,20 @@
     <path d="M15.6 15.6 20.2 20.2" fill="none" stroke="currentColor"/>
   </symbol>
 
+  <symbol id="i-settings" viewBox="0 0 24 24">
+    <!-- six-tooth cog; generated so the teeth land at exact 30° steps -->
+    <path d="M 12.00 5.10 L 14.45 7.76 L 17.98 8.55 L 16.90 12.00 L 17.98 15.45 L 14.45 16.24 L 12.00 18.90 L 9.55 16.24 L 6.02 15.45 L 7.10 12.00 L 6.02 8.55 L 9.55 7.76 Z" fill="none" stroke="currentColor"/>
+    <circle cx="12" cy="12" r="2.5" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-chevron" viewBox="0 0 24 24">
+    <path d="M9.4 5.6 15.8 12l-6.4 6.4" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-menu" viewBox="0 0 24 24">
+    <path d="M4.2 7h15.6M4.2 12h15.6M4.2 17h15.6" fill="none" stroke="currentColor"/>
+  </symbol>
+
   <symbol id="i-back" viewBox="0 0 24 24">
     <g transform="translate(0.6 0)"><path d="M14.6 5.6 8.2 12l6.4 6.4" fill="none" stroke="currentColor"/></g>
   </symbol>

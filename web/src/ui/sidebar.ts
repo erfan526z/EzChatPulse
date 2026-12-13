@@ -33,6 +33,7 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
   // the pack's own glyphs: the floating button is a bare plus, the menu rows
   // carry meaning-bearing icons next to their labels
   setIcon(newBtn, 'add');
+  setIcon(drawerBtn, 'menu');
   setIconLabel(miNewChat, 'new-chat', 'New chat');
   setIconLabel(miNewGroup, 'add-group', 'New group');
 

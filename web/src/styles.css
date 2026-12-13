@@ -992,6 +992,9 @@ button {
 .edit-cancel,
 .reply-close {
   flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
   border: 0;
   border-radius: 0.625rem;
   padding: 0.4rem 0.7rem;
@@ -2169,13 +2172,16 @@ button {
 }
 
 .drawer-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
   width: 100%;
-  padding: 0.6875rem var(--s-3);
+  padding: 0.75rem 0.625rem;
   border: 0;
   border-radius: 0.75rem;
   background: transparent;
   color: var(--text-1);
+  font: inherit;
   font-size: var(--fs-14);
   text-align: left;
   cursor: pointer;
@@ -2619,6 +2625,8 @@ button {
 }
 
 .set-chev {
+  display: grid;
+  place-items: center;
   font-size: var(--fs-18);
   line-height: 1;
   color: var(--text-3);
@@ -3231,3 +3239,8 @@ button.set-row {
 /* icon + label rows: the label takes the remaining space, the icon never shrinks */
 .action-btn > span,
 .ctx-item > span { min-width: 0; }
+
+.set-chev .icon { --icon-size: 1rem; }
+.drawer-item .icon { --icon-size: 1.1875rem; color: var(--text-2); }
+.drawer-item:hover .icon { color: var(--text-1); }
+.drawer-foot .icon { --icon-size: 1.125rem; }

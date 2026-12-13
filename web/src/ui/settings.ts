@@ -1,5 +1,5 @@
 import { api, setToken } from '../api';
-import { setIcon } from './icons';
+import { icon, setIcon } from './icons';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
 import { toast } from './toast';
@@ -86,7 +86,9 @@ function toggle(initial: boolean, onChange: (next: boolean) => void): HTMLButton
 }
 
 function chevron(): HTMLSpanElement {
-  return el('span', 'set-chev', '›');
+  const span = el('span', 'set-chev');
+  span.appendChild(icon('chevron'));
+  return span;
 }
 
 /**
