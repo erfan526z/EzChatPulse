@@ -1,5 +1,6 @@
 import { store } from '../store';
 import { openChat } from '../actions';
+import { icon, setIcon, setIconLabel } from './icons';
 import { avatarEl, formatTime } from './format';
 import { openCreateGroupModal, openNewChatModal } from './group';
 import { openSettings } from './settings';
@@ -29,6 +30,12 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
   const newMenu = document.querySelector<HTMLDivElement>('#new-menu')!;
   const miNewChat = document.querySelector<HTMLButtonElement>('#mi-new-chat')!;
   const miNewGroup = document.querySelector<HTMLButtonElement>('#mi-new-group')!;
+  // the pack's own glyphs: the floating button is a bare plus, the menu rows
+  // carry meaning-bearing icons next to their labels
+  setIcon(newBtn, 'add');
+  setIconLabel(miNewChat, 'new-chat', 'New chat');
+  setIconLabel(miNewGroup, 'add-group', 'New group');
+
   let lastKey = '';
   let searching = false;
 

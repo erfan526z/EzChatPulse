@@ -434,6 +434,9 @@ button {
 }
 
 .action-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   padding: 0.625rem 0.75rem;
   border: 0;
   border-radius: 0.625rem;
@@ -1022,9 +1025,11 @@ button {
 #composer-row .icon-btn {
   width: 2.625rem;
   height: 2.625rem;
-  font-size: var(--fs-18);
-  background: var(--bg-raised);
-  border: 1px solid var(--border);
+  /* bare on the bar: only send carries a circle, so the pack's own shapes
+     are not doubled up with a ring around them */
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
 }
 
 #msg-input {
@@ -1955,7 +1960,9 @@ button {
 }
 
 .ctx-item {
-  display: block;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
   width: 100%;
   padding: 0.5rem 0.75rem;
   border: 0;
@@ -3183,3 +3190,44 @@ button.set-row {
   font-size: var(--fs-11);
   color: var(--text-3);
 }
+
+/* ── icon pack ─────────────────────────────────────────────────────────
+   Stroke values live here and only here: the sprite carries geometry, not
+   weight, so "make them heavier" is one number. Sizes come from --icon-size
+   per context; the default matches a 20 px glyph at the phone root. */
+.icon {
+  width: var(--icon-size, 1.25rem);
+  height: var(--icon-size, 1.25rem);
+  flex: 0 0 auto;
+  display: block;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.icon-flip {
+  transform: rotate(180deg);
+}
+
+/* contextual sizes */
+#attach-btn .icon,
+#emoji-btn .icon { --icon-size: 1.375rem; }
+#send-btn .icon { --icon-size: 1.1875rem; }
+#btn-new .icon { --icon-size: 1.5rem; }
+.back-btn .icon,
+.drawer-back .icon,
+.set-back .icon,
+.info-back .icon { --icon-size: 1.375rem; }
+.msg-ticks .icon { --icon-size: 0.875rem; }
+.msg-ticks .read { color: var(--accent); }
+.ctx-item .icon,
+.action-btn .icon { --icon-size: 1.0625rem; }
+.file-dl .icon { --icon-size: 1.125rem; }
+.reply-close .icon { --icon-size: 0.875rem; }
+.chev .icon { --icon-size: 1rem; }
+
+/* icon + label rows: the label takes the remaining space, the icon never shrinks */
+.action-btn > span,
+.ctx-item > span { min-width: 0; }

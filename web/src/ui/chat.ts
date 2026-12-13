@@ -7,6 +7,7 @@ import { openProfile } from './profile';
 import { openChatInfo } from './chat-info';
 import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
+import { icon, setIcon } from './icons';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 let currentChatId: number | null = null;
@@ -43,7 +44,7 @@ export function mountChatPane(): void {
     const back = document.createElement('button');
     back.className = 'icon-btn back-btn';
     back.title = 'Back';
-    back.textContent = '‹';
+    setIcon(back, 'back');
     back.addEventListener('click', () => closeActiveChat());
     headerEl.appendChild(back);
 
@@ -141,7 +142,7 @@ export function mountChatPane(): void {
       meta.append(fname, fsize);
       const dl = document.createElement('a');
       dl.className = 'file-dl';
-      dl.textContent = '⬇';
+      setIcon(dl, 'download');
       dl.href = msg.file.url;
       dl.title = 'Download';
       dl.addEventListener('click', async (e) => {
@@ -242,7 +243,9 @@ export function mountChatPane(): void {
     if (mine) {
       const ticks = document.createElement('span');
       ticks.className = 'msg-ticks';
-      ticks.textContent = msg.pending ? '…' : msg.failed ? '!' : '✓';
+      if (msg.pending) setIcon(ticks, 'sending');
+      else if (msg.failed) ticks.textContent = '!';
+      else setIcon(ticks, 'sent');
       ticks.title = msg.failed ? 'Not delivered — click to retry' : 'Sent';
       meta.appendChild(ticks);
     }
@@ -310,9 +313,14 @@ export function mountChatPane(): void {
       if (!storeMsg) continue;
       const ticks = row.querySelector<HTMLElement>('.msg-ticks');
       if (!ticks) continue;
-      if (row.classList.contains('pending')) ticks.textContent = '…';
+      if (row.classList.contains('pending')) setIcon(ticks, 'sending');
       else if (row.classList.contains('failed')) ticks.textContent = '!';
-      else ticks.textContent = storeMsg.id > 0 && maxRead >= storeMsg.id ? '✓✓' : '✓';
+      else {
+        const read = storeMsg.id > 0 && maxRead >= storeMsg.id;
+        setIcon(ticks, read ? 'read' : 'sent');
+        ticks.classList.toggle('read', read);
+        (ticks.firstElementChild as SVGElement | null)?.classList.toggle('read', read);
+      }
     }
   }
 
@@ -387,10 +395,11 @@ export function mountChatPane(): void {
     menuOpenCleanup = null;
   }
 
-  function menuItem(label: string, danger: boolean, onPick: () => void): HTMLButtonElement {
+  function menuItem(iconName: string, label: string, danger: boolean, onPick: () => void): HTMLButtonElement {
     const b = document.createElement('button');
     b.className = danger ? 'ctx-item danger' : 'ctx-item';
-    b.textContent = label;
+    b.appendChild(icon(iconName));
+    b.appendChild(document.createTextNode(label));
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       onPick();
@@ -439,7 +448,7 @@ export function mountChatPane(): void {
     const menu = document.createElement('div');
     menu.className = 'ctx-menu';
     menu.appendChild(
-      menuItem('↩ Reply', false, () => {
+      menuItem('reply', 'Reply', false, () => {
         closeMessageMenu();
         setReplyingTo(msg);
         input.focus();
@@ -447,21 +456,21 @@ export function mountChatPane(): void {
     );
     if (canEdit) {
       menu.appendChild(
-        menuItem('✎ Edit', false, () => {
+        menuItem('edit', 'Edit', false, () => {
           closeMessageMenu();
           beginEdit(chat, msg, row);
         }),
       );
     }
     menu.appendChild(
-      menuItem('🗑 Delete for me', false, () => {
+      menuItem('delete', 'Delete for me', false, () => {
         closeMessageMenu();
         confirmDelete(chat, msg, 'me');
       }),
     );
     if (mine || isAdmin) {
       menu.appendChild(
-        menuItem('🗑 Delete for everyone', true, () => {
+        menuItem('delete', 'Delete for everyone', true, () => {
           closeMessageMenu();
           confirmDelete(chat, msg, 'everyone');
         }),
@@ -660,10 +669,10 @@ export function mountChatPane(): void {
     </div>
     <div id="reply-bar" class="reply-bar hidden"></div>
     <div id="composer-row">
-      <button id="attach-btn" class="icon-btn attach-btn" title="Attach file">＋</button>
-      <button id="emoji-btn" class="icon-btn emoji-btn" title="Emoji">😊</button>
+      <button id="attach-btn" class="icon-btn attach-btn" title="Attach file"></button>
+      <button id="emoji-btn" class="icon-btn emoji-btn" title="Emoji"></button>
       <textarea id="msg-input" rows="1" dir="auto" placeholder="Message" maxlength="4096"></textarea>
-      <button id="send-btn" class="send-btn" title="Send">➤</button>
+      <button id="send-btn" class="send-btn" title="Send"></button>
     </div>
     <input type="file" id="file-input" hidden />
     <div id="upload-progress" class="hidden"><div id="upload-bar"></div></div>
@@ -685,6 +694,10 @@ export function mountChatPane(): void {
   store.subscribe(renderVerifyBanner);
   renderVerifyBanner();
 
+  setIcon($('#attach-btn'), 'attach');
+  setIcon($('#emoji-btn'), 'emoji');
+  setIcon($('#send-btn'), 'send');
+
   const input = $('#msg-input') as HTMLTextAreaElement;
   const sendBtn = $('#send-btn') as HTMLButtonElement;
   const attachBtn = $('#attach-btn') as HTMLButtonElement;
@@ -700,7 +713,7 @@ export function mountChatPane(): void {
   replyInfo.className = 'reply-info';
   const replyClose = document.createElement('button');
   replyClose.className = 'reply-close';
-  replyClose.textContent = '✕';
+  setIcon(replyClose, 'cancel');
   replyClose.title = 'Cancel reply';
   replyClose.addEventListener('click', () => setReplyingTo(null));
   replyBar.append(replyInfo, replyClose);
@@ -899,7 +912,7 @@ async function openLightbox(url: string, name: string): Promise<void> {
   }
   const close = document.createElement('button');
   close.className = 'lb-close';
-  close.textContent = '✕';
+  setIcon(close, 'cancel');
   close.addEventListener('click', () => lb.classList.add('hidden'));
   lb.addEventListener('click', (e) => {
     if (e.target === lb) lb.classList.add('hidden');

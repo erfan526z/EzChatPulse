@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { setIcon } from './icons';
 import { store } from '../store';
 import { openChat } from '../actions';
 import { avatarEl, formatLastSeen } from './format';
@@ -93,7 +94,8 @@ export async function openProfile(userId: number): Promise<void> {
         gName.textContent = g.name;
         const chev = document.createElement('span');
         chev.className = 'profile-group-chev';
-        chev.textContent = '›';
+        setIcon(chev, 'back');
+  chev.classList.add('icon-flip');
         row.append(gAvatar, gName, chev);
         row.addEventListener('click', () => {
           close();

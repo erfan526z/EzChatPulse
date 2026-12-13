@@ -8,6 +8,10 @@ import { mountLogin } from './ui/login';
 import { mountSidebar } from './ui/sidebar';
 import { mountChatPane } from './ui/chat';
 import { applyAccent, initTheme } from './ui/theme';
+import { mountIcons } from './ui/icons';
+
+// the sprite must exist before any icon is built
+mountIcons();
 
 const loginView = document.querySelector<HTMLDivElement>('#login-view')!;
 const mainView = document.querySelector<HTMLDivElement>('#main-view')!;

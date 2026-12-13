@@ -164,6 +164,52 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── the icon pack: sprite mounted, every reference resolves, no glyphs left ──
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await page.waitForTimeout(600);
+
+  const sprite = await page.evaluate(() => ({
+    mounted: Boolean(document.querySelector('#icon-sprite symbol')),
+    symbols: document.querySelectorAll('#icon-sprite symbol').length,
+  }));
+  check('the icon sprite is mounted', sprite.mounted && sprite.symbols >= 20, JSON.stringify(sprite));
+
+  // a broken <use> renders as nothing at all — the silent failure worth asserting
+  const refs = await page.evaluate(() => {
+    const uses = [...document.querySelectorAll('svg.icon use')];
+    const broken = uses
+      .map((u) => (u.getAttribute('href') || '').slice(1))
+      .filter((id) => !document.getElementById(id));
+    return { total: uses.length, broken };
+  });
+  check('every icon reference resolves to a symbol', refs.broken.length === 0 && refs.total > 0, JSON.stringify(refs));
+
+  const composer = await page.evaluate(() =>
+    ['attach-btn', 'emoji-btn', 'send-btn'].map((id) => Boolean(document.querySelector(`#${id} svg.icon use`))),
+  );
+  check('composer uses pack icons (attach · emoji · send)', composer.every(Boolean), JSON.stringify(composer));
+
+  const leftovers = await page.evaluate(() => {
+    const text = document.body.innerText;
+    return ['＋', '😊', '➤', '‹', '✕', '✓', '✓✓', '⬇'].filter((g) => text.includes(g));
+  });
+  check('no text glyphs stand in for icons', leftovers.length === 0, JSON.stringify(leftovers));
+
+  // open a conversation: back chevron, ticks and the send plane in place
+  await openChat(page, 'Our Group');
+  await page.waitForTimeout(700);
+  const chatIcons = await page.evaluate(() => ({
+    back: Boolean(document.querySelector('#chat-header svg.icon use')),
+    ticks: document.querySelectorAll('.msg-ticks svg.icon use').length,
+    send: Boolean(document.querySelector('#send-btn svg.icon use')),
+  }));
+  check('conversation carries back, ticks and send icons', chatIcons.back && chatIcons.send && chatIcons.ticks > 0, JSON.stringify(chatIcons));
+  check('no JS errors (icon pack)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── the admin page: no hints, and it can answer a captcha ────────────────
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';

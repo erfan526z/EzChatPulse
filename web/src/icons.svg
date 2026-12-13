@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  EzChatPulse icon set — outline, 24×24 grid. Revision 3.
+
+  Family rules:
+    · 24×24 viewBox; stroke weight, caps and joins are INHERITED from CSS on the
+      using element, never baked into a path.
+    · drawn for `currentColor`; the artwork carries no colour.
+    · geometry inside a 20×20 optical square (2 px padding) so silhouettes read
+      at equal weight.
+    · every badge (the plus) sits at the SAME level: centre (18.2, 17.8).
+    · where a badge overlaps a shape, the gap is cut with a mask inflating the
+      badge by 2.4 — this requires the sprite to be INLINE in the document, since
+      url(#id) cannot resolve into an externally loaded sprite.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+
+  <!-- delivery state -->
+  <symbol id="i-sent" viewBox="0 0 24 24">
+    <!-- soft bottom, not a corner -->
+    <path d="M4.6 12.3c1.6 1.6 3.3 3.3 4.5 4.6.5.5 1.2.4 1.6-.2l8.8-10"
+          fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-read" viewBox="0 0 24 24">
+    <!-- both ticks are the size of the single one; the trailing tick passes in
+         FRONT, cut out of the leading one by a 2.4 margin -->
+    <mask id="m-read">
+      <rect width="24" height="24" fill="#fff"/>
+      <path d="M7.8 12.6c1.5 1.6 3.1 3.2 4.3 4.4.5.5 1.2.4 1.6-.2l8.1-9.9"
+            fill="none" stroke="#000" stroke-width="5" stroke-linecap="round"/>
+    </mask>
+    <path d="M2 12.6c1.5 1.6 3.1 3.2 4.3 4.4.5.5 1.2.4 1.6-.2l8.1-9.9"
+          fill="none" stroke="currentColor" mask="url(#m-read)"/>
+    <path d="M7.8 12.6c1.5 1.6 3.1 3.2 4.3 4.4.5.5 1.2.4 1.6-.2l8.1-9.9"
+          fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-sending" viewBox="0 0 24 24">
+    <!-- 8 even, ROUNDED dashes: dash lengths account for the caps so the visual
+         dash and gap are equal and nothing is cut flat -->
+    <circle cx="12" cy="12" r="8.2" pathLength="100" fill="none" stroke="currentColor"
+            stroke-dasharray="4.5 8" stroke-linecap="round"/>
+  </symbol>
+
+  <!-- actions -->
+  <symbol id="i-send" viewBox="0 0 24 24">
+    <!-- W2 is W1 reflected across the tip→notch line, so the crease really does
+         bisect the plane instead of merely pointing at it -->
+    <g transform="translate(12 12) scale(0.94) translate(-12 -12)">
+      <path d="M21.6 3 2.2 8.8l6.2 5.4 4.32 7z" fill="none" stroke="currentColor"/>
+      <path d="M8.4 14.2 21.6 3" fill="none" stroke="currentColor"/>
+    </g>
+  </symbol>
+
+  <symbol id="i-add" viewBox="0 0 24 24">
+    <path d="M12 5.2v13.6M5.2 12h13.6" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-new-chat" viewBox="0 0 24 24">
+    <!-- drawn by the user in Inkscape; geometry kept as authored -->
+    <path d="M 13.2,17 H 8 C 7,17 6.5740354,17.225964 6.1,17.7 L 3,20.4 V 6 C 3,4 4,3 6,3 h 12 c 2,0 3,1 3,3 v 9.2" fill="none" stroke="currentColor"/>
+    <path d="m 18.2,20.6 v -2.4 h -2.4 m 2.4,-2.4 v 2.4 h 2.4" fill="none" stroke="currentColor"/>
+    <path d="M 6.8,8 H 17.2" fill="none" stroke="currentColor"/>
+    <path d="m 6.8,12 h 6.7" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-add-group" viewBox="0 0 24 24">
+    <!-- drawn by the user in Inkscape; geometry kept as authored -->
+    <path d="m 2.9999981,18.5 c 0,-9.5 10.9999999,-9.5 10.9999999,0 -3.798153,1.925595 -7.5773399,2.080929 -10.9999999,0" fill="none" stroke="currentColor"/>
+    <path d="m 11.604417,11.950817 c 2.821754,-3.712324 8.755475,-2.4453976 9.45315,3.800779" fill="none" stroke="currentColor"/>
+    <path d="m 18.7,20.6 v -2.4 h -2.4 m 2.4,-2.4 v 2.4 h 2.4" fill="none" stroke="currentColor"/>
+    <circle cx="8.4999981" cy="7" r="2.5" fill="none" stroke="currentColor"/>
+    <circle cx="15.5" cy="5.5" r="2.5" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-add-member" viewBox="0 0 24 24">
+    <!-- drawn by the user in Inkscape; geometry kept as authored -->
+    <path d="m 4.625,17.5 c 0,-8.7866258 9.410003,-9.4464313 10.823235,-1.979416 M 13.184302,18.49094 C 10.220321,19.389197 7.3127328,19.134104 4.625,17.5" fill="none" stroke="currentColor"/>
+    <path d="m 18.2,20.6 v -2.4 h -2.4 m 2.4,-2.4 v 2.4 h 2.4" fill="none" stroke="currentColor"/>
+    <circle cx="10.000002" cy="6" r="2.5" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-apply" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor"/>
+    <path d="M8.2 12.3 11 15.1l5-5.4" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-cancel" viewBox="0 0 24 24">
+    <path d="M6.6 6.6l10.8 10.8M17.4 6.6 6.6 17.4" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-delete" viewBox="0 0 24 24">
+    <g transform="translate(0 -0.85)"><path d="M4.6 7h14.8" fill="none" stroke="currentColor"/>
+    <path d="M9.6 7V4.9h4.8V7" fill="none" stroke="currentColor"/>
+    <path d="M6.7 7l.8 12a1.9 1.9 0 0 0 1.9 1.8h5.2a1.9 1.9 0 0 0 1.9-1.8l.8-12" fill="none" stroke="currentColor"/>
+    <path d="M10.4 10.8v6.2M13.6 10.8v6.2" fill="none" stroke="currentColor"/></g>
+  </symbol>
+
+  <symbol id="i-leave" viewBox="0 0 24 24">
+    <g transform="translate(-0.5 0)"><path d="M13.6 3.8H6.4A1.6 1.6 0 0 0 4.8 5.4v13.2a1.6 1.6 0 0 0 1.6 1.6h7.2" fill="none" stroke="currentColor"/>
+    <path d="M16.6 8.4 20.2 12l-3.6 3.6M9.8 12h10.4" fill="none" stroke="currentColor"/></g>
+  </symbol>
+
+  <symbol id="i-emoji" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.4" fill="none" stroke="currentColor"/>
+    <!-- eyes are zero-length strokes with round caps, so they grow with the
+         stroke weight instead of staying tiny next to a fat mouth -->
+    <path d="M9.3 9.9h.01M14.7 9.9h.01" fill="none" stroke="currentColor"/>
+    <path d="M8.9 14.1c.8 1.5 1.9 2.2 3.1 2.2s2.3-.7 3.1-2.2" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-attach" viewBox="0 0 24 24">
+    <!-- three parallel runs at equal spacing, centred on the optical square -->
+    <g transform="translate(-0.84 -0.61)"><path d="M16.2 6.6 8.4 14.4a2.8 2.8 0 0 0 4 4l7.8-7.8a4.8 4.8 0 0 0-6.8-6.8L5.6 11.6a6.9 6.9 0 0 0 9.7 9.7l6.2-6.2"
+          fill="none" stroke="currentColor"/></g>
+  </symbol>
+
+  <symbol id="i-edit" viewBox="0 0 24 24">
+    <!-- body and tip computed along one 45° axis; lengthened so the diagonal's
+         bounding box matches the rest of the set (it was 10.9, everything else
+         is ~16, which is why it read short) -->
+    <g transform="translate(0.37 -0.37)">
+      <path d="M3.6 20.4 7.56 19.56 19.66 7.46 16.54 4.34 4.44 16.44z" fill="none" stroke="currentColor"/>
+      <path d="M14.7 6.18 17.82 9.3" fill="none" stroke="currentColor"/>
+    </g>
+  </symbol>
+
+  <symbol id="i-reply" viewBox="0 0 24 24">
+    <path d="M9.4 5.8 3.8 11.4l5.6 5.6" fill="none" stroke="currentColor"/>
+    <path d="M3.8 11.4h9.4c3.9 0 7 3.1 7 7v.4" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-forward" viewBox="0 0 24 24">
+    <path d="M14.6 5.8l5.6 5.6-5.6 5.6" fill="none" stroke="currentColor"/>
+    <path d="M20.2 11.4h-9.4c-3.9 0-7 3.1-7 7v.4" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-cloud" viewBox="0 0 24 24">
+    <path d="M7.4 18.6h9.4a3.9 3.9 0 0 0 .5-7.8 5.6 5.6 0 0 0-10.8-1 3.8 3.8 0 0 0 .9 8.8z" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-upload" viewBox="0 0 24 24">
+    <path d="M12 15.6V4.4" fill="none" stroke="currentColor"/>
+    <path d="M8.1 8.3 12 4.4l3.9 3.9" fill="none" stroke="currentColor"/>
+    <path d="M4.4 15.4v3.1A1.5 1.5 0 0 0 5.9 20h12.2a1.5 1.5 0 0 0 1.5-1.5v-3.1" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-download" viewBox="0 0 24 24">
+    <path d="M12 4.4v11.2" fill="none" stroke="currentColor"/>
+    <path d="M8.1 11.7 12 15.6l3.9-3.9" fill="none" stroke="currentColor"/>
+    <path d="M4.4 15.4v3.1A1.5 1.5 0 0 0 5.9 20h12.2a1.5 1.5 0 0 0 1.5-1.5v-3.1" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-search" viewBox="0 0 24 24">
+    <circle cx="10.8" cy="10.8" r="6.4" fill="none" stroke="currentColor"/>
+    <path d="M15.6 15.6 20.2 20.2" fill="none" stroke="currentColor"/>
+  </symbol>
+
+  <symbol id="i-back" viewBox="0 0 24 24">
+    <g transform="translate(0.6 0)"><path d="M14.6 5.6 8.2 12l6.4 6.4" fill="none" stroke="currentColor"/></g>
+  </symbol>
+</svg>

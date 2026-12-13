@@ -1,4 +1,5 @@
 import { store } from '../store';
+import { setIcon } from './icons';
 import { pushBackLayer } from './back-stack';
 import { avatarEl } from './format';
 import { openSettings } from './settings';
@@ -81,7 +82,7 @@ export function openDrawer(host: HTMLElement): void {
   back.className = 'icon-btn';
   back.title = 'Close menu';
   back.setAttribute('aria-label', 'Close menu');
-  back.textContent = '‹';
+  setIcon(back, 'back');
   back.addEventListener('click', () => closeDrawer());
   top.appendChild(back);
 

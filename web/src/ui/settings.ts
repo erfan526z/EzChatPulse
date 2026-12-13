@@ -1,4 +1,5 @@
 import { api, setToken } from '../api';
+import { setIcon } from './icons';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
 import { toast } from './toast';
@@ -137,7 +138,7 @@ export function openSettings(): void {
   back.type = 'button';
   back.title = 'Back';
   back.setAttribute('aria-label', 'Back');
-  back.textContent = '‹';
+  setIcon(back, 'back');
   back.addEventListener('click', () => closeCurrent?.());
   top.append(back, el('h1', 'screen-title', 'Settings'));
 

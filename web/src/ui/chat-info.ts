@@ -1,4 +1,5 @@
 import { api } from '../api';
+import { setIcon } from './icons';
 import { store } from '../store';
 import { avatarEl, formatLastSeen } from './format';
 import { openProfile } from './profile';
@@ -58,7 +59,7 @@ export function openChatInfo(chat: UIChat): void {
   back.type = 'button';
   back.title = 'Back';
   back.setAttribute('aria-label', 'Back');
-  back.textContent = '‹';
+  setIcon(back, 'back');
   top.append(back, el('h1', 'screen-title', 'Group info'));
 
   const scroll = el('div', 'set-scroll');
