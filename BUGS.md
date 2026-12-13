@@ -132,8 +132,8 @@ first card matches the lab's height exactly.
 
 CP-32, CP-33, CP-34 and CP-35 shipped together with the UI overhaul (round 16).
 
-- rollback snapshot `/opt/chatpulse-rollback-20261113-2221.tgz` (144 MB)
-- pre-deploy DB copy `/opt/chatpulse/data/backups/pre-deploy-20261113-2222.sqlite`
+- rollback snapshot `rollback snapshot 20261113-2221.tgz (on the server)` (144 MB)
+- pre-deploy DB copy `DB copy pre-deploy-20261113-2222.sqlite (on the server)`
 - migration **v10** applied on boot; `users.accent` present
 - data intact afterwards: 15 users · 21 chats · 370 messages (counts only, no content read)
 - live bundle `index-CMm6CnYP.js` / `index-CqtrFf2Y.css`
@@ -143,7 +143,7 @@ CP-32, CP-33, CP-34 and CP-35 shipped together with the UI overhaul (round 16).
 
 `68b2849` (unwinding editor) + `2e7b2dd` (flat treatment) + `6fc8f2a` (docs).
 
-- rollback snapshot `/opt/chatpulse-rollback-20261113-2306.tgz` (138 MB)
+- rollback snapshot `rollback snapshot 20261113-2306.tgz (on the server)` (138 MB)
 - live bundle `index-BkpxxDQY.js` / `index-B2vM57Ow.css`
 - editor styles confirmed in the served CSS; no JS errors at 1280 / 390
 
@@ -186,7 +186,7 @@ no overflow at 390 or 1280.
 
 ### Redeployed 2026-11-13 23:21 (CP-36, CP-37)
 
-- rollback snapshot `/opt/chatpulse-rollback-20261113-2321.tgz`
+- rollback snapshot `rollback snapshot 20261113-2321.tgz (on the server)`
 - live bundle `index-hN9HdrGf.js` / `index-Br5avP8D.css`
 - media/overflow rules confirmed in the served CSS; no JS errors at 1280 / 390
 
@@ -213,7 +213,7 @@ round-trip to the server, add-member panel), 132/132 tests.
 
 ### Deployed 2026-11-19 13:33
 
-- snapshot `/opt/chatpulse-rollback-20261119-1333.tgz` · DB `pre-deploy-20261119-1333.sqlite`
+- snapshot `rollback snapshot 20261119-1333.tgz (on the server)` · DB `pre-deploy-20261119-1333.sqlite`
 - migrations **11** (description) and **12** (activity index) applied; data intact
   (16 users · 22 chats · 392 messages, counts only)
 - bundles `index-Dc_5NFhO.js` / `index-JSBhGOON.css`; no JS errors at 390 or 1280
@@ -260,7 +260,7 @@ the tests use a raw socket.
 
 ### Deployed 2026-11-19 15:19 — and nginx is off
 
-- snapshot `/opt/chatpulse-rollback-20261119-1518.tgz` · DB `pre-deploy-20261119-1518.sqlite`
+- snapshot `rollback snapshot 20261119-1518.tgz (on the server)` · DB `pre-deploy-20261119-1518.sqlite`
 - **nginx stopped and disabled** (it had no vhosts and owned no socket; the CVE
   investigation showed it was unused)
 - **:80 → :443 redirect** moved into the app itself: `HTTP_PORT=80` via
@@ -332,7 +332,7 @@ section must `disabled` its fields.
 
 ### Deployed 2026-11-24 20:13
 
-- rollback `/opt/chatpulse-rollback-20261124-2013.tgz`
+- rollback `rollback snapshot 20261124-2013.tgz (on the server)`
 - bundles `index-IhBLX0OB.js`; service active; health ok
 - verified live: policy-aware form ("Email (required)" placeholder), **no**
   hidden required fields, clicking Sign in issues a POST → 401 →
@@ -366,7 +366,7 @@ cooldown is not.
 
 ### Deployed 2026-12-12 17:44 (then rebooted 17:47)
 
-- rollback `/opt/chatpulse-rollback-20261212-1744.tgz` + matching DB snapshot
+- rollback `rollback snapshot 20261212-1744.tgz (on the server)` + matching DB snapshot
 - server dependencies reinstalled with `npm ci`; audit clean on the box
 - bundle `index-e1PbDOkz.js`; journal capped at 3 G; kernel 6.8.0-155 after reboot
 - live: site 200, admin 200, http→301, no `ADMIN_USERNAMES` on the page
@@ -404,7 +404,7 @@ the card with a "Password changed" panel and the link back to the app.
 
 ### Deployed 2026-12-12 20:28 — password reset live
 
-- rollback `/opt/chatpulse-rollback-20261212-2028.tgz` · DB snapshot
+- rollback `rollback snapshot 20261212-2028.tgz (on the server)` · DB snapshot
   `data/backups/pre-migration-20261212-2028.sqlite` (taken *before* the migration)
 - **migration 14 applied**: `users.token_version`, `reset_token_hash`,
   `reset_token_exp` all present; `token_version` is 0 for every account, so the
@@ -425,7 +425,7 @@ hint text present, "Back to sign in" restores the link, no console errors.
 
 ### Deployed 2026-12-13 07:12 — message search live
 
-- rollback `/opt/chatpulse-rollback-20261213-0712.tgz` · DB snapshot
+- rollback `rollback snapshot 20261213-0712.tgz (on the server)` · DB snapshot
   `data/backups/pre-migration-20261213-0712.sqlite`
 - **migration 15 applied**: `messages_fts` (external content) with
   `messages_fts_ai` / `_ad` / `_au` triggers; index backfilled —
@@ -439,7 +439,7 @@ hint text present, "Back to sign in" restores the link, no console errors.
 
 ### Deployed 2026-12-13 13:29 — icon pack live
 
-- rollback `/opt/chatpulse-rollback-20261213-1324.tgz`
+- rollback `rollback snapshot 20261213-1324.tgz (on the server)`
 - bundles `index-B_3oBqjf.js` / `index-CoM17JhZ.css`; service active; no errors
 - live: 22 symbols in the bundle, sprite host mounted, `.icon` rule served,
   login screen renders with zero console errors and no glyph stand-ins

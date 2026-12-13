@@ -3,6 +3,9 @@
  *
  *   npm run ui:check            # or: node scripts/ui-check.mjs
  *
+ * Needs playwright-core reachable (a dev dependency, or PLAYWRIGHT_CORE=/path/to/it)
+ * and a Chromium (Playwright's own, or CHROME_PATH=/path/to/chrome).
+ *
  * These assert the invariants that are easy to break silently: the design
  * tokens, the bubble chain geometry, the layout ladder, and the three screens
  * that open from the chat (profile, group info, settings). They are deliberately
@@ -16,13 +19,31 @@ import { existsSync } from 'node:fs';
 const ROOT = new URL('..', import.meta.url).pathname;
 const require = createRequire(ROOT + 'package.json');
 
-const PLAYWRIGHT = process.env.PLAYWRIGHT_CORE ?? '/home/erfan/.hermes/hermes-agent/apps/desktop/node_modules/playwright-core';
-const CHROME = process.env.CHROME_PATH ?? '/home/erfan/.cache/ms-playwright/chromium-1208/chrome-linux/chrome';
+/**
+ * Resolve the browser without baking one machine's paths into a public repo.
+ * Order: explicit env var, then the project's own node_modules, then the
+ * Playwright-installed browsers directory.
+ */
+function resolvePlaywright() {
+  const tries = [process.env.PLAYWRIGHT_CORE, 'playwright-core', 'playwright'].filter(Boolean);
+  for (const t of tries) {
+    try {
+      return require.resolve(t);
+    } catch {
+      /* try the next candidate */
+    }
+  }
+  console.error('playwright-core not found — install it, or set PLAYWRIGHT_CORE to its directory');
+  process.exit(2);
+}
+
+const PLAYWRIGHT = resolvePlaywright();
+const CHROME = process.env.CHROME_PATH ?? ''; // resolved from Playwright below when unset
 const BASE = process.env.UI_BASE ?? 'http://localhost:5173';
 const USER = process.env.UI_USER ?? 'demo';
 const PASS = process.env.UI_PASS ?? 'demopass123';
 
-if (!existsSync(CHROME)) {
+if (CHROME && !existsSync(CHROME)) {
   console.error(`Chromium not found at ${CHROME} (set CHROME_PATH)`);
   process.exit(2);
 }
@@ -51,7 +72,12 @@ if (!auth.token) {
   process.exit(2);
 }
 
-const browser = await chromium.launch({ executablePath: CHROME, headless: true, args: ['--no-proxy-server'] });
+// CHROME is optional: without it Playwright uses the browser it installed
+const browser = await chromium.launch({
+  ...(CHROME ? { executablePath: CHROME } : {}),
+  headless: true,
+  args: ['--no-proxy-server'],
+});
 
 async function session(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
