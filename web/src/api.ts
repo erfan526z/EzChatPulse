@@ -1,4 +1,4 @@
-import type { ChatDTO, ChatSummary, FileDTO, MessageDTO, ProfileResponse, Session, UserDTO } from './types';
+import type { ChatDTO, ChatSummary, FileDTO, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
 
 const TOKEN_KEY = 'chatpulse.token';
 
@@ -149,6 +149,10 @@ export const api = {
   chat: (id: number) => request<{ chat: ChatDTO }>(`/api/chats/${id}`),
   messages: (id: number, before?: number) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages${before ? `?before=${before}` : ''}`),
+  messagesAround: (id: number, around: number, limit = 50) =>
+    request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages?around=${around}&limit=${limit}`),
+  search: (q: string, limit = 30) =>
+    request<{ results: SearchHit[] }>(`/api/search?q=${encodeURIComponent(q)}&limit=${limit}`),
   read: (id: number, msgId: number) =>
     request<{ ok: boolean }>(`/api/chats/${id}/read`, {
       method: 'POST',

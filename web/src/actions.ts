@@ -58,8 +58,21 @@ export function closeActiveChat(): void {
   store.setActiveChat(null);
 }
 
-/** Open a chat: load its first history page if empty, then mark as read. */
-export async function openChat(chatId: number): Promise<void> {
+/** Scroll a message into view and flash it — used when a search hit is opened. */
+function revealMessage(id: number): void {
+  const el = document.querySelector<HTMLElement>(`.msg-row[data-key="m:${id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: 'center' });
+  el.classList.add('flash');
+  window.setTimeout(() => el.classList.remove('flash'), 1600);
+}
+
+/**
+ * Open a chat: load its first history page if empty, then mark as read.
+ * With `around`, load the window containing that message instead — that is how
+ * a search hit is opened when the message is older than the newest page.
+ */
+export async function openChat(chatId: number, around?: number): Promise<void> {
   // on a phone, hardware back must return to the list, not leave the app
   if (isPhoneLayout() && store.state.activeChatId === null && !chatLayer) {
     chatLayer = pushBackLayer(() => {
@@ -70,6 +83,17 @@ export async function openChat(chatId: number): Promise<void> {
   store.setActiveChat(chatId);
   const chat = store.state.chats.get(chatId);
   if (!chat) return;
+
+  if (around !== undefined) {
+    const { messages } = await api.messagesAround(chatId, around);
+    chat.messages = messages;
+    chat.hasMore = true; // there is older history above the window
+    store.touch();
+    // the pane renders from the store on the next frame
+    requestAnimationFrame(() => window.setTimeout(() => revealMessage(around), 60));
+    return;
+  }
+
   if (chat.messages.length === 0) await loadMore(chatId);
   const last = chat.messages[chat.messages.length - 1];
   if (last && last.id > 0) {

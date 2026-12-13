@@ -143,6 +143,37 @@ export function listMessages(db: Db, viewerId: number, chatId: number, before?: 
   return rows.map(messageRowToDTO);
 }
 
+/**
+ * A window of history centred on one message, oldest-first. Used when a search
+ * hit is opened: the hit may be far outside the newest page, so the client asks
+ * for its neighbourhood instead of paging back to it.
+ */
+export function listMessagesAround(
+  db: Db,
+  viewerId: number,
+  chatId: number,
+  aroundId: number,
+  limit = 50,
+): MessageDTO[] {
+  assertMember(db, chatId, viewerId);
+  const capped = Math.min(Math.max(Math.floor(limit), 1), 100);
+  const half = Math.floor(capped / 2);
+  const visible = (dir: 'DESC' | 'ASC', cmp: '<=' | '>') =>
+    db
+      .prepare(
+        `${MESSAGE_SELECT}
+         WHERE m.chat_id = ? AND m.id ${cmp} ?
+           AND m.deleted_at IS NULL
+           AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.message_id = m.id AND h.user_id = ?)
+         ORDER BY m.id ${dir} LIMIT ?`,
+      )
+      .all(chatId, aroundId, viewerId, half) as MessageRow[];
+
+  const older = visible('DESC', '<=').reverse(); // oldest → newest, ending at the target
+  const newer = visible('ASC', '>');
+  return [...older, ...newer].map(messageRowToDTO);
+}
+
 /** Load a message and verify it belongs to the chat (throws NotFound otherwise). */
 function getChatMessage(db: Db, chatId: number, msgId: number): MessageRow {
   const row = db.prepare(`${MESSAGE_SELECT} WHERE m.id = ? AND m.chat_id = ?`).get(msgId, chatId) as

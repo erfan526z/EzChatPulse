@@ -14,9 +14,10 @@ import {
   leaveGroup,
   deleteGroup,
 } from '../services/chats.js';
-import { listMessages, markRead } from '../services/messages.js';
+import { listMessages, listMessagesAround, markRead } from '../services/messages.js';
 import { broadcastToChat, sendToUser } from '../ws/hub.js';
 import { memberIds } from '../services/membership.js';
+import { searchMessages, SEARCH_MIN_QUERY } from '../services/search.js';
 
 const router = Router();
 
@@ -60,11 +61,27 @@ router.post('/chats', requireAuth, wrap(async (req, res) => {
   res.status(400).json({ error: 'type must be "private" or "group"' });
 }));
 
+/** Search across every chat the caller belongs to. */
+router.get('/search', requireAuth, wrap(async (req, res) => {
+  const q = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+  if (q.length < SEARCH_MIN_QUERY) {
+    res.status(400).json({ error: `Type at least ${SEARCH_MIN_QUERY} characters to search` });
+    return;
+  }
+  const limit = req.query.limit != null ? Number(req.query.limit) : 30;
+  res.json({ results: searchMessages(getDb(), req.userId, q, limit) });
+}));
+
 router.get('/chats/:id/messages', requireAuth, wrap(async (req, res) => {
   const chatId = Number(req.params.id);
   const before = req.query.before != null ? Number(req.query.before) : undefined;
+  const around = req.query.around != null ? Number(req.query.around) : undefined;
   const limit = req.query.limit != null ? Number(req.query.limit) : 50;
-  const messages = listMessages(getDb(), req.userId, chatId, before, limit);
+  // `around` opens a window on one message; `before` pages backwards from now
+  const messages =
+    around !== undefined && Number.isInteger(around)
+      ? listMessagesAround(getDb(), req.userId, chatId, around, limit)
+      : listMessages(getDb(), req.userId, chatId, before, limit);
   res.json({ messages });
 }));
 

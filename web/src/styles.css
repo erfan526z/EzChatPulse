@@ -3116,3 +3116,70 @@ button.set-row {
   cursor: default;
   text-decoration: none;
 }
+
+/* a message opened from search announces itself once */
+.msg-row.flash .msg-bubble {
+  animation: msg-flash 1.5s var(--ease) 1;
+}
+
+@keyframes msg-flash {
+  0%, 100% { box-shadow: none; }
+  15%, 60% { box-shadow: 0 0 0 2px var(--accent); }
+}
+
+/* ── search results in the sidebar ────────────────────────────────────── */
+.search-section {
+  padding: var(--s-3) var(--s-3) var(--s-1);
+  font-size: var(--fs-11);
+  font-weight: var(--fw-semibold);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.search-hit {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-radius: 0.75rem;
+  cursor: pointer;
+  transition: background var(--dur-fast) var(--ease);
+}
+
+.search-hit-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.search-mark {
+  padding: 0 1px;
+  border-radius: 3px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.search-hit:hover {
+  background: var(--bg-press);
+}
+
+.search-hit-title {
+  font-size: var(--fs-13);
+  font-weight: var(--fw-semibold);
+}
+
+.search-hit-text {
+  font-size: var(--fs-13);
+  line-height: 1.35;
+  color: var(--text-2);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.search-hit-time {
+  margin-top: 2px;
+  font-size: var(--fs-11);
+  color: var(--text-3);
+}

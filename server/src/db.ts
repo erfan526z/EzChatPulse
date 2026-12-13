@@ -107,6 +107,33 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
     },
   },
   {
+    // v15 — full-text search over message bodies (FTS5, external content so the
+    // index stores no copy of the text). Triggers keep it in step with writes;
+    // the rebuild backfills whatever already existed.
+    version: 15,
+    up(db) {
+      db.exec(`
+        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(
+          text,
+          content='messages',
+          content_rowid='id',
+          tokenize='unicode61 remove_diacritics 2'
+        );
+        CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
+          INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
+          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+        END;
+        CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE ON messages BEGIN
+          INSERT INTO messages_fts(messages_fts, rowid, text) VALUES ('delete', old.id, old.text);
+          INSERT INTO messages_fts(rowid, text) VALUES (new.id, new.text);
+        END;
+      `);
+      db.exec("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')");
+    },
+  },
+  {
     // v14 — password reset: one live link per account, plus a token version so
     // a reset can end every existing session
     version: 14,

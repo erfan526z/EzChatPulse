@@ -73,6 +73,47 @@ const openChat = async (page, name) => {
 
 
 
+
+// ── message search: send a word, find it, jump to it ─────────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const word = `zebrafish${Date.now() % 100000}`; // unique per run
+  await openChat(page, 'Our Group');
+
+  // a message that only this run could produce
+  await page.fill('#msg-input', `${word} quarantine protocol`);
+  await page.press('#msg-input', 'Enter');
+  await page.waitForFunction((w) => document.body.innerText.includes(w), word, { timeout: 15000 });
+
+  // leave the conversation so the sidebar search is reachable
+  await page.click('#chat-header .back-btn');
+  await page.waitForTimeout(400);
+
+  await page.fill('#sidebar-search', word);
+  await page.waitForTimeout(1200); // debounce + request
+  const results = await page.evaluate(() => ({
+    section: document.querySelector('.search-section')?.textContent ?? '',
+    hits: [...document.querySelectorAll('.search-hit')].map((h) => ({
+      title: h.querySelector('.search-hit-title')?.textContent,
+      text: h.querySelector('.search-hit-text')?.textContent,
+    })),
+  }));
+  check('search finds the message and names its chat', results.hits.length >= 1 && /Our Group/.test(results.hits[0]?.title ?? ''), JSON.stringify(results.hits[0] ?? null));
+  check('the hit is grouped under a Messages heading', /Messages/i.test(results.section), results.section);
+
+  // opening a hit lands on that message, not on the newest page
+  await page.click('.search-hit');
+  await page.waitForTimeout(1500);
+  const landed = await page.evaluate(() => ({
+    headerShown: document.querySelector('#chat-header')?.getBoundingClientRect().width > 0,
+    flashed: Boolean(document.querySelector('.msg-row.flash')),
+    textOnScreen: document.body.innerText.includes('quarantine'),
+  }));
+  check('opening a hit shows the conversation at that message', landed.headerShown && landed.flashed, JSON.stringify(landed));
+  check('no JS errors (message search)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── forgot password: the affordance, the neutral answer, the landing page ──
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';

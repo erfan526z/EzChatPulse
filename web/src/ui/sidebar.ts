@@ -1,10 +1,12 @@
 import { store } from '../store';
+import { openChat } from '../actions';
 import { avatarEl, formatTime } from './format';
 import { openCreateGroupModal, openNewChatModal } from './group';
 import { openSettings } from './settings';
 import { openDrawer } from './drawer';
 import { api } from '../api';
 import { toast } from './toast';
+import type { SearchHit } from '../types';
 import type { UIChat, UIMessage, UserDTO } from '../types';
 
 function previewText(m: UIMessage | null): string {
@@ -168,6 +170,58 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
     return row;
   }
 
+  /**
+   * One full-text hit: the chat's avatar and title, the matching line with the
+   * query marked, and the date. Shaped like a chat row so results look like part
+   * of the list rather than a different species.
+   */
+  function hitRow(hit: SearchHit, query: string): HTMLElement {
+    const row = document.createElement('div');
+    row.className = 'search-hit';
+
+    const chat = store.state.chats.get(hit.chat.id);
+    const title = chat ? store.chatTitle(chat) : hit.chat.name ?? 'Chat';
+    const me = store.state.session?.user.id;
+    const peer = chat?.type === 'private' ? chat.members.find((m) => m.userId !== me) : undefined;
+    const avatar = avatarEl(peer?.userId ?? hit.chat.id, title, 40, peer?.avatarUrl);
+    if (hit.chat.type === 'group') avatar.classList.add('group-avatar');
+
+    const body = document.createElement('div');
+    body.className = 'search-hit-body';
+    const name = document.createElement('div');
+    name.className = 'search-hit-title';
+    name.textContent = title;
+
+    const text = document.createElement('div');
+    text.className = 'search-hit-text';
+    const raw = (hit.message.text ?? '').replace(/\s+/g, ' ').trim();
+    const shown = raw.length > 140 ? `${raw.slice(0, 140)}…` : raw;
+    // mark the first occurrence of the query, as plain text nodes (no innerHTML)
+    const at = shown.toLowerCase().indexOf(query.trim().toLowerCase());
+    if (at >= 0 && query.trim()) {
+      const mark = document.createElement('mark');
+      mark.className = 'search-mark';
+      mark.textContent = shown.slice(at, at + query.trim().length);
+      text.append(shown.slice(0, at), mark, shown.slice(at + query.trim().length));
+    } else {
+      text.textContent = shown;
+    }
+
+    const when = document.createElement('div');
+    when.className = 'search-hit-time';
+    when.textContent = new Date(hit.message.createdAt).toLocaleDateString();
+
+    body.append(name, text, when);
+    row.append(avatar, body);
+    row.addEventListener('click', () => {
+      search.value = '';
+      searching = false;
+      lastKey = '';
+      void openChat(hit.chat.id, hit.message.id);
+    });
+    return row;
+  }
+
   let searchDebounce: ReturnType<typeof setTimeout> | undefined;
 
   function doSearch(q: string): void {
@@ -198,6 +252,25 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
       .catch(() => {
         /* search is best-effort */
       });
+
+    // full-text search across the messages the user can see; the server scopes
+    // results to their own chats, so no client-side filtering is needed
+    if (ql.length >= 2) {
+      void api
+        .search(q.trim())
+        .then(({ results }) => {
+          if (search.value.trim().toLowerCase() !== ql) return; // stale result
+          if (!results.length) return;
+          const header = document.createElement('div');
+          header.className = 'search-section';
+          header.textContent = `Messages · ${results.length}`;
+          list.appendChild(header);
+          for (const hit of results) list.appendChild(hitRow(hit, q));
+        })
+        .catch(() => {
+          /* search is best-effort */
+        });
+    }
   }
 
   search.addEventListener('input', () => {

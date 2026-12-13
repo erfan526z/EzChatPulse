@@ -102,3 +102,9 @@ export interface Session {
   token: string;
   user: UserDTO;
 }
+
+/** One full-text hit: the message plus the chat it belongs to. */
+export interface SearchHit {
+  message: MessageDTO;
+  chat: { id: number; type: 'private' | 'group'; name: string | null };
+}
