@@ -238,6 +238,21 @@ const openChat = async (page, name) => {
     chevrons: document.querySelectorAll('.set-chev svg.icon use').length,
     glyph: document.body.innerText.includes('›'),
   }));
+
+  const profileIcons = await page.evaluate(() => {
+    const link = document.querySelector('.set-link');
+    const logout = document.querySelector('.set-row.danger');
+    const iconColour = logout ? getComputedStyle(logout.querySelector('.icon')).color : null;
+    const labelColour = logout ? getComputedStyle(logout.querySelector('.label')).color : null;
+    return {
+      editLink: Boolean(link?.querySelector('svg.icon')),
+      logoutDoor: Boolean(logout?.querySelector('svg.icon')),
+      sameColour: iconColour === labelColour,
+    };
+  });
+  check('the profile Edit link carries the pen', profileIcons.editLink, JSON.stringify(profileIcons));
+  check('log out carries the door in the danger colour', profileIcons.logoutDoor && profileIcons.sameColour, JSON.stringify(profileIcons));
+
   check('settings chevrons come from the pack', setIcons.chevrons > 0 && !setIcons.glyph, JSON.stringify(setIcons));
 
   check('no JS errors (icon pack)', errors.length === 0, errors.join(' | '));

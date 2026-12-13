@@ -2641,6 +2641,12 @@ button {
   color: var(--danger);
 }
 
+/* a danger row turns its icon with its label, not just itself */
+.set-row.danger .icon,
+.drawer-item.danger .icon {
+  color: var(--danger);
+}
+
 .set-row.danger:hover {
   background: rgba(248, 113, 113, 0.1);
 }
@@ -3244,3 +3250,45 @@ button.set-row {
 .drawer-item .icon { --icon-size: 1.1875rem; color: var(--text-2); }
 .drawer-item:hover .icon { color: var(--text-1); }
 .drawer-foot .icon { --icon-size: 1.125rem; }
+
+/* icons inherit the colour of the row they sit in, so a danger row turns its
+   icon red with its label instead of staying muted grey */
+.drawer-item.danger .icon,
+.set-row .icon { color: inherit; }
+
+.set-row .icon { --icon-size: 1.125rem; }
+
+/* rows and buttons that now hold an icon + label */
+.set-row.clickable { gap: 0.75rem; }
+.set-link,
+.set-avatar-btn,
+.pe-apply {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+.set-link .icon,
+.set-avatar-btn .icon { --icon-size: 0.9375rem; }
+.pe-apply .icon { --icon-size: 0.875rem; }
+
+/* the no-picture avatar: an upload affordance rather than an initial */
+.set-avatar-upload {
+  /* the container sizes itself from the avatar it used to hold, so the
+     replacement has to state the 56 px explicitly */
+  width: 3.5rem;
+  height: 3.5rem;
+  display: grid;
+  place-items: center;
+  border: 1px dashed var(--border-strong);
+  border-radius: 50%;
+  background: var(--bg-press);
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.set-avatar-upload:hover {
+  color: var(--text-1);
+  border-color: var(--accent);
+}
+
+.set-avatar-upload .icon { --icon-size: 1.375rem; }

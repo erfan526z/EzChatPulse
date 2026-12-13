@@ -1,5 +1,5 @@
 import { api, setToken } from '../api';
-import { icon, setIcon } from './icons';
+import { icon, setIcon, setIconLabel } from './icons';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
 import { toast } from './toast';
@@ -192,13 +192,16 @@ export function openSettings(): void {
   const profileHandle = el('div', 'set-profile-handle');
   profileText.append(profileName, profileHandle);
   const editSide = el('div', 'set-row-side');
-  const editLabel = el('span', 'set-link', 'Edit');
+  const editLabel = el('span', 'set-link');
+  setIconLabel(editLabel, 'edit', 'Edit');
   editSide.append(editLabel, chevron());
 
   // the picture's own actions, revealed only while editing
   const avatarActions = el('div', 'set-avatar-actions');
-  const pickBtn = el('button', 'set-avatar-btn', 'Edit');
-  const removeBtn = el('button', 'set-avatar-btn danger', 'Delete');
+  const pickBtn = el('button', 'set-avatar-btn');
+  const removeBtn = el('button', 'set-avatar-btn danger');
+  setIconLabel(pickBtn, 'edit', 'Edit');
+  setIconLabel(removeBtn, 'delete', 'Delete');
   pickBtn.type = 'button';
   removeBtn.type = 'button';
   avatarActions.append(pickBtn, removeBtn);
@@ -227,9 +230,11 @@ export function openSettings(): void {
   bioInput.maxLength = 200;
   bioInput.placeholder = 'A short line about you';
 
-  const nameApply = el('button', 'pe-apply', 'Apply');
+  const nameApply = el('button', 'pe-apply');
+  setIconLabel(nameApply, 'apply', 'Apply');
   nameApply.type = 'button';
-  const bioApply = el('button', 'pe-apply', 'Apply');
+  const bioApply = el('button', 'pe-apply');
+  setIconLabel(bioApply, 'apply', 'Apply');
   bioApply.type = 'button';
 
   /** One unwound row: label + Apply on the top line, the field underneath. */
@@ -357,12 +362,24 @@ export function openSettings(): void {
     const me = store.state.session?.user;
     if (!me) return;
     avatarBox.innerHTML = '';
-    avatarBox.appendChild(avatarEl(me.id, me.displayName, 56, me.avatarUrl));
+    // no picture yet: the draft says an upload affordance, not a placeholder
+    // letter — the name is already right beside it
+    avatarBox.replaceChildren();
+    if (me.avatarUrl) {
+      avatarBox.appendChild(avatarEl(me.id, me.displayName, 56, me.avatarUrl));
+    } else {
+      const upload = el('button', 'set-avatar-upload');
+      upload.type = 'button';
+      upload.title = 'Upload a profile picture';
+      upload.appendChild(icon('upload', { size: 26 }));
+      upload.addEventListener('click', () => fileInput.click());
+      avatarBox.appendChild(upload);
+    }
     avatarBox.appendChild(el('span', `presence-dot ${me.online ? 'online' : ''}`));
     profileName.textContent = me.displayName;
     profileHandle.textContent = `@${me.username}`;
     removeBtn.style.display = me.avatarUrl ? '' : 'none';
-    pickBtn.textContent = me.avatarUrl ? 'Edit' : 'Add';
+    setIconLabel(pickBtn, 'edit', me.avatarUrl ? 'Edit' : 'Add');
     // never overwrite what is being typed
     if (!editing) {
       nameInput.value = me.displayName;
@@ -568,7 +585,7 @@ export function openSettings(): void {
   logoutRow.type = 'button';
   const logoutText = el('div', 'set-row-text');
   logoutText.append(el('div', 'label', 'Log out'));
-  logoutRow.append(logoutText);
+  logoutRow.append(icon('leave'), logoutText);
   logoutRow.addEventListener('click', () => {
     closeCurrent?.();
     setToken(null);
