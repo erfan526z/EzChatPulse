@@ -422,3 +422,17 @@ the card with a "Password changed" panel and the link back to the app.
 **20:41 — client follow-up deployed** (`index-BzogzeH8.js`): the reset panel now
 leads with what it does and can be dismissed back to sign-in. Verified live:
 hint text present, "Back to sign in" restores the link, no console errors.
+
+### Deployed 2026-12-13 07:12 — message search live
+
+- rollback `/opt/chatpulse-rollback-20261213-0712.tgz` · DB snapshot
+  `data/backups/pre-migration-20261213-0712.sqlite`
+- **migration 15 applied**: `messages_fts` (external content) with
+  `messages_fts_ai` / `_ad` / `_au` triggers; index backfilled —
+  **401 of 401 messages indexed**, verified by count, not by reading text
+- bundle `index-B_9-TOTm.js`; service active; no errors in the journal
+- live: site 200 · `/api/search` is 401 unauthenticated · an index probe with a
+  nonsense term returns 0 hits (the FTS parser answers, nothing leaks)
+- **not yet exercised by a real account**: an authenticated search from the app.
+  Covered by 8 server tests and 4 browser checks locally; the first real search
+  will be a user's.
