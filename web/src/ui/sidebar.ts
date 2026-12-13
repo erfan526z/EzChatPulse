@@ -131,7 +131,7 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
     if (chats.length === 0) {
       const hint = document.createElement('div');
       hint.className = 'list-empty';
-      hint.textContent = 'No chats yet — tap “＋” below to start one';
+      hint.textContent = 'No chats yet — start one with the button below';
       list.appendChild(hint);
       return;
     }
