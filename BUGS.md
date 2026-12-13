@@ -436,3 +436,15 @@ hint text present, "Back to sign in" restores the link, no console errors.
 - **not yet exercised by a real account**: an authenticated search from the app.
   Covered by 8 server tests and 4 browser checks locally; the first real search
   will be a user's.
+
+### Deployed 2026-12-13 13:29 — icon pack live
+
+- rollback `/opt/chatpulse-rollback-20261213-1324.tgz`
+- bundles `index-B_3oBqjf.js` / `index-CoM17JhZ.css`; service active; no errors
+- live: 22 symbols in the bundle, sprite host mounted, `.icon` rule served,
+  login screen renders with zero console errors and no glyph stand-ins
+- 157/157 tests, 70/70 UI checks before deploy (sprite mounts, every reference
+  resolves, no text glyph stands in for an icon)
+- carried forward: **add-group's badge is 0.5 off the shared level** by the
+  author's choice (its shoulder leaves no room for 1.2 clearance otherwise);
+  revisit when the trio is next opened
