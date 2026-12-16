@@ -463,3 +463,18 @@ its label), and the draft's "profile image upload when no image" — the avatar 
 is a dashed 56 px upload target when there is no picture. Two bugs fixed on the
 way: `paintProfile()` overwrote the pick button's children with text on each
 repaint, and danger rows coloured only the label, not the icon. 157/157 · 76/76.
+
+**20:45 — notifications while the tab is open** (`index-FQ7yMIc8.js`): OS
+notification from the live page when the message's chat is not the one you are
+looking at; one per chat merging into "n new messages"; closed when you open the
+conversation; BroadcastChannel dedupe across tabs; badge (title + setAppBadge);
+Silent / System / Tab sound; settings card with blocked-permission messaging.
+Verified across two sessions (1 message → text, 2 → count, open → closed, while
+watching → none, private + text hidden → "1 new message").
+
+Same deploy: three polish fixes — accent swatch gradient band (`background-clip:
+padding-box`; the JS `background` shorthand was resetting it), chat opening one
+message short (CSS `scroll-behavior: smooth` animated the initial jump), and the
+profile row keeping its hover fill on touch (`@media (hover: hover)`).
+
+Not built: Web Push for a closed tab / iOS.
