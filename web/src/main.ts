@@ -9,6 +9,7 @@ import { mountSidebar } from './ui/sidebar';
 import { mountChatPane } from './ui/chat';
 import { applyAccent, initTheme } from './ui/theme';
 import { mountIcons } from './ui/icons';
+import { initNotifications, closeForActiveChat } from './ui/notifications';
 
 // the sprite must exist before any icon is built
 mountIcons();
@@ -31,11 +32,28 @@ function showMain(): void {
 async function enterApp(): Promise<void> {
   showMain();
   socket.connect();
+  initNotifications();
   try {
     await refreshChats();
   } catch (err) {
     console.warn('initial chat load failed:', err);
   }
+
+  // a notification click that had to open a fresh tab carries the chat id in
+  // the query string; a click on an already-open tab arrives as an event
+  const wanted = Number(new URLSearchParams(location.search).get('open'));
+  if (Number.isFinite(wanted) && wanted > 0) {
+    history.replaceState(null, '', location.pathname);
+    void openChat(wanted);
+  }
+  window.addEventListener('chatpulse:open-chat', (event) => {
+    const chatId = (event as CustomEvent<{ chatId: number }>).detail?.chatId;
+    if (chatId) void openChat(chatId);
+  });
+  // coming back to the tab means the open conversation is read
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') closeForActiveChat();
+  });
 }
 
 async function boot(): Promise<void> {

@@ -1,6 +1,7 @@
 import { store } from './store';
 import { getToken } from './api';
 import { loadChatDetail, resyncAfterReconnect } from './actions';
+import { notifyMessage } from './ui/notifications';
 
 class ChatSocket {
   private ws: WebSocket | null = null;
@@ -77,12 +78,18 @@ class ChatSocket {
         const isActive = store.state.activeChatId === msg.msg.chatId;
         store.addMessage(msg.msg.chatId, msg.msg, 'append');
         const me = store.state.session?.user.id;
+        // "looking at it" needs all three: the chat is open, and the tab is
+        // both visible and focused. A hidden tab is not you reading.
+        const looking = isActive && document.visibilityState === 'visible' && document.hasFocus();
         if (chat && !isActive && msg.msg.senderId !== me) {
           chat.unread = (chat.unread ?? 0) + 1;
           store.touch();
         } else if (isActive) {
           // auto mark read when the app is focused on this chat
           this.send({ t: 'read', cid: msg.msg.chatId, msgId: msg.msg.id });
+        }
+        if (chat && msg.msg.senderId !== me && !looking) {
+          void notifyMessage(chat, msg.msg);
         }
         break;
       }

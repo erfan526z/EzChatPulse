@@ -1,5 +1,12 @@
 import { api, setToken } from '../api';
 import { icon, setIcon, setIconLabel } from './icons';
+import {
+  notifyPrefs,
+  setNotifyPrefs,
+  notifyPermission,
+  requestNotifyPermission,
+  type SoundMode,
+} from './notifications';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
 import { toast } from './toast';
@@ -20,6 +27,7 @@ let dropLayer: (() => void) | null = null;
 const SECTIONS = [
   { id: 'set-profile', label: 'Profile' },
   { id: 'set-appearance', label: 'Appearance' },
+  { id: 'set-notifications', label: 'Notifications' },
   { id: 'set-account', label: 'Account' },
 ] as const;
 
@@ -443,7 +451,11 @@ export function openSettings(): void {
     b.dataset.accent = preset.id;
     b.title = preset.label;
     b.setAttribute('aria-label', preset.label);
-    b.style.background = preset.gradient ?? preset.css;
+    // set the longhands, not the `background` shorthand: the shorthand resets
+    // background-clip, which the stylesheet needs to keep on padding-box so the
+    // fill does not show under the transparent selection border
+    b.style.backgroundColor = preset.css;
+    b.style.backgroundImage = preset.gradient ?? 'none';
     b.addEventListener('click', () => {
       // apply immediately so the whole screen responds, then persist
       applyAccent(preset.id);
@@ -580,6 +592,86 @@ export function openSettings(): void {
   (pwBody.firstElementChild as HTMLElement).append(pwCurrent, pwNew, pwConfirm, pwSave);
   const pwRow = navRow('Change password', 'At least 8 characters', () => toggleExpando(pwRow.row, pwBody));
 
+  // ── notifications: for the "tab is alive" case only ────────────────────
+  const notificationsSection = el('section');
+  notificationsSection.id = 'set-notifications';
+
+  const notifyHint = el('div', 'set-hint', '');
+  const masterToggle = toggle(notifyPrefs().enabled, (next) => {
+    void (async () => {
+      if (!next) {
+        setNotifyPrefs({ enabled: false });
+        paintNotify();
+        return;
+      }
+      const result = await requestNotifyPermission();
+      setNotifyPrefs({ enabled: result === 'granted' });
+      paintNotify();
+    })();
+  });
+
+  const textToggle = toggle(notifyPrefs().showText, (next) => {
+    setNotifyPrefs({ showText: next });
+    paintNotify();
+  });
+
+  const soundLabel: Record<SoundMode, string> = { silent: 'Silent', os: 'System', tab: 'Tab' };
+  const soundChips = el('div', 'set-chips');
+  const soundButtons = (['silent', 'os', 'tab'] as SoundMode[]).map((mode) => {
+    const chip = el('button', 'set-chip', soundLabel[mode]);
+    chip.type = 'button';
+    chip.dataset.sound = mode;
+    chip.addEventListener('click', () => {
+      setNotifyPrefs({ sound: mode });
+      paintNotify();
+    });
+    soundChips.append(chip);
+    return chip;
+  });
+
+  function paintNotify(): void {
+    const prefs = notifyPrefs();
+    const permission = notifyPermission();
+    const live = prefs.enabled && permission === 'granted';
+
+    masterToggle.classList.toggle('on', live);
+    masterToggle.setAttribute('aria-checked', String(live));
+    masterToggle.disabled = permission === 'unsupported' || permission === 'denied';
+
+    textToggle.disabled = !live;
+    textToggle.classList.toggle('on', live && prefs.showText);
+    textToggle.setAttribute('aria-checked', String(live && prefs.showText));
+
+    for (const chip of soundButtons) {
+      const on = chip.dataset.sound === prefs.sound;
+      chip.classList.toggle('on', on);
+      chip.disabled = !live;
+      chip.setAttribute('aria-pressed', String(on));
+    }
+
+    notifyHint.textContent =
+      permission === 'denied'
+        ? 'Blocked in your browser settings — allow notifications for this site there.'
+        : permission === 'unsupported'
+          ? 'This browser has no notification support.'
+          : prefs.enabled
+            ? 'Shown when the tab is open and you are on another conversation.'
+            : '';
+    notifyHint.style.display = notifyHint.textContent ? '' : 'none';
+  }
+
+  paintNotify();
+
+  notificationsSection.append(
+    groupTitle('Notifications'),
+    card(
+      row('Notifications', 'While the tab is open', masterToggle),
+      row('Show message text', 'Off: always "n new messages"', textToggle),
+      row('Sound', undefined, soundChips),
+    ),
+    notifyHint,
+  );
+
   // ── log out: last row of the account card ─────────────────────────────
   const logoutRow = el('button', 'set-row clickable danger');
   logoutRow.type = 'button';
@@ -597,7 +689,7 @@ export function openSettings(): void {
     card(emailRow.row, emailBody, pwRow.row, pwBody, logoutRow),
   );
 
-  scroller.append(profileSection, appearanceSection, accountSection);
+  scroller.append(profileSection, appearanceSection, notificationsSection, accountSection);
   shell.append(nav, scroller);
   screen.append(top, shell);
 

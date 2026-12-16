@@ -8,6 +8,7 @@ import { openChatInfo } from './chat-info';
 import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
+import { closeForChat } from './notifications';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 let currentChatId: number | null = null;
@@ -521,6 +522,8 @@ export function mountChatPane(): void {
     renderTypingBar(chat);
     scrollToBottom(true);
     refreshTicks();
+    // you are looking at it now: drop the OS notification for this chat
+    void closeForChat(chat.id);
   }
 
 
@@ -646,7 +649,15 @@ export function mountChatPane(): void {
 
   // ── scroll & history ──────────────────────────────────────────────────
   function scrollToBottom(force = false): void {
-    if (force || atBottom) messagesEl.scrollTop = messagesEl.scrollHeight;
+    if (!force && !atBottom) return;
+    const top = messagesEl.scrollHeight;
+    // the jump when opening a chat is instant; following a new message while
+    // you are at the bottom animates. The old code relied on a CSS smooth
+    // scroll, which animated the open too — the scroll handler then saw
+    // intermediate positions, flipped atBottom, and the list settled one
+    // message short of the bottom.
+    if (force) messagesEl.scrollTop = top;
+    else messagesEl.scrollTo({ top, behavior: 'smooth' });
   }
 
   messagesEl.addEventListener('scroll', () => {

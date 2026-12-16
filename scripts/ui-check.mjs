@@ -285,6 +285,70 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── notifications: the "tab is alive" path ────────────────────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['notifications'], { origin: BASE });
+  await page.waitForTimeout(600);
+
+  // the worker registers even when notifications are off — it also serves clicks
+  const sw = await page.evaluate(async () => {
+    const reg = await navigator.serviceWorker.ready;
+    return { scope: reg.scope, hasShow: typeof reg.showNotification === 'function' };
+  });
+  check('the service worker registers', sw.scope.startsWith(BASE) && sw.hasShow, JSON.stringify(sw));
+
+  await page.click('#btn-me');
+  await page.waitForTimeout(900);
+
+  const section = await page.evaluate(() => {
+    const sec = document.querySelector('#set-notifications');
+    if (!sec) return null;
+    return {
+      navItem: [...document.querySelectorAll('.set-nav-item')].some((n) => /Notifications/.test(n.textContent || '')),
+      rows: sec.querySelectorAll('.set-row').length,
+      switches: sec.querySelectorAll('.set-switch').length,
+      chips: [...sec.querySelectorAll('.set-chip')].map((c) => c.textContent),
+    };
+  });
+  check('settings has a Notifications section with its nav entry', Boolean(section?.navItem), JSON.stringify(section));
+  check('notifications offers master + text toggles and three sound modes',
+    section?.switches === 2 && section.chips.join(',') === 'Silent,System,Tab', JSON.stringify(section));
+
+  // master on → permission granted in this context → persists
+  const master = page.locator('#set-notifications .set-switch').first();
+  await master.click();
+  await page.waitForTimeout(500);
+  const afterOn = await page.evaluate(() => JSON.parse(localStorage.getItem('chatpulse.notify.v1') || '{}'));
+  check('the master toggle turns on when permission is granted', afterOn.enabled === true, JSON.stringify(afterOn));
+
+  // the two dependent controls are dead while the master is off
+  await master.click();
+  await page.waitForTimeout(300);
+  const afterOff = await page.evaluate(() => {
+    const sec = document.querySelector('#set-notifications');
+    const switches = [...sec.querySelectorAll('.set-switch')];
+    const chips = [...sec.querySelectorAll('.set-chip')];
+    return {
+      enabled: JSON.parse(localStorage.getItem('chatpulse.notify.v1') || '{}').enabled,
+      textDisabled: switches[1].disabled,
+      chipsDisabled: chips.every((c) => c.disabled),
+    };
+  });
+  check('turning notifications off disables text and sound', afterOff.enabled === false && afterOff.textDisabled && afterOff.chipsDisabled, JSON.stringify(afterOff));
+
+  // sound mode persists
+  await master.click();
+  await page.waitForTimeout(300);
+  await page.locator('#set-notifications .set-chip', { hasText: 'Tab' }).click();
+  const sound = await page.evaluate(() => JSON.parse(localStorage.getItem('chatpulse.notify.v1') || '{}').sound);
+  check('sound mode persists', sound === 'tab', String(sound));
+
+  check('no JS errors (notifications)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── the admin page: no hints, and it can answer a captcha ────────────────
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';
