@@ -64,7 +64,9 @@ export function openChatInfo(chat: UIChat): void {
 
   const scroll = el('div', 'set-scroll');
   screen.append(top, scroll);
-  document.body.appendChild(screen);
+  // mounted in the conversation column: fixed on phones (full screen),
+  // absolute on wide (the right column, in place of the conversation)
+  (document.getElementById('chat-pane') ?? document.body).appendChild(screen);
 
   dropLayer = pushBackLayer(() => close());
 

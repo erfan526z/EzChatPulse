@@ -389,6 +389,67 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── info parity: right column on wide, full screen on a phone ──────────────
+{
+  const wide = await session(1280, 800);
+  await openChat(wide.page, 'Our Group');
+  await wide.page.waitForTimeout(500);
+  await wide.page.click('#chat-header');
+  await wide.page.waitForTimeout(700);
+  const wideBox = await wide.page.evaluate(() => {
+    const pane = document.querySelector('#chat-pane').getBoundingClientRect();
+    const screen = document.querySelector('#chat-pane > .settings-screen');
+    const sidebar = document.querySelector('#sidebar').getBoundingClientRect();
+    const r = screen?.getBoundingClientRect();
+    return {
+      inPane: Boolean(screen),
+      sameBox: Boolean(r) && Math.abs(r.x - pane.x) < 2 && Math.abs(r.width - pane.width) < 2 && Math.abs(r.height - pane.height) < 2,
+      sidebarVisible: sidebar.width > 200,
+    };
+  });
+  check('group info takes the right column on wide', wideBox.inPane && wideBox.sameBox && wideBox.sidebarVisible, JSON.stringify(wideBox));
+
+  // Escape closes the screen and leaves the conversation open
+  await wide.page.keyboard.press('Escape');
+  await wide.page.waitForTimeout(500);
+  const afterEsc = await wide.page.evaluate(() => ({
+    screens: document.querySelectorAll('.settings-screen').length,
+    headerVisible: Boolean(document.querySelector('#chat-header')?.offsetParent),
+  }));
+  check('Escape closes the info screen, not the chat', afterEsc.screens === 0 && afterEsc.headerVisible, JSON.stringify(afterEsc));
+
+  // a person's profile uses the same shell — no modal card any more
+  await wide.page.click('#chat-header');
+  await wide.page.waitForTimeout(600);
+  await wide.page.locator('.ci-member').nth(1).click();
+  await wide.page.waitForTimeout(800);
+  const prof = await wide.page.evaluate(() => ({
+    screen: Boolean(document.querySelector('#chat-pane > .profile-screen')),
+    modal: Boolean(document.querySelector('#modal-root .modal-overlay')),
+    title: document.querySelector('.profile-screen .screen-title')?.textContent,
+  }));
+  check('a profile opens as the same screen, not a modal', prof.screen && !prof.modal && prof.title === 'Profile', JSON.stringify(prof));
+  await wide.ctx.close();
+
+  const phone = await session(390, 844);
+  await openChat(phone.page, 'Our Group');
+  await phone.page.waitForTimeout(500);
+  await phone.page.click('#chat-header');
+  await phone.page.waitForTimeout(700);
+  const phoneBox = await phone.page.evaluate(() => {
+    const screen = document.querySelector('.settings-screen');
+    const r = screen?.getBoundingClientRect();
+    return {
+      full: Boolean(r) && Math.round(r.width) === window.innerWidth && Math.round(r.height) === window.innerHeight,
+      w: r ? Math.round(r.width) : 0,
+      h: r ? Math.round(r.height) : 0,
+    };
+  });
+  check('on a phone the same info is a full screen', phoneBox.full, JSON.stringify(phoneBox));
+  await phone.ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in
@@ -629,7 +690,7 @@ const openChat = async (page, name) => {
   const privateTitle = await page.evaluate(() => document.querySelector('.chat-header-main')?.title);
   await page.click('.chat-header-main');
   await page.waitForTimeout(600);
-  check('private header opens the profile', Boolean(await page.evaluate(() => document.querySelector('.profile-card'))), privateTitle);
+  check('private header opens the profile', Boolean(await page.evaluate(() => document.querySelector('.profile-screen .screen-title'))), privateTitle);
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
 
@@ -772,10 +833,10 @@ const openChat = async (page, name) => {
   await openChat(page, 'Jack');
   await page.click('.chat-header-main');
   await page.waitForTimeout(600);
-  const modalUp = await shown('#modal-root .modal-overlay');
+  const screenUp = await shown('.profile-screen');
   await goBack();
-  const modalGone = !(await shown('#modal-root .modal-overlay'));
-  check('back closes the profile modal first', modalUp && modalGone && (await shown('#chat-header')));
+  const screenGone = !(await shown('.profile-screen'));
+  check('back closes the profile screen first', screenUp && screenGone && (await shown('#chat-header')));
   await goBack();
   check('and then the conversation', !(await shown('#chat-header')) && (await shown('#sidebar')));
 

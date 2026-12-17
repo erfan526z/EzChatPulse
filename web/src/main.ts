@@ -85,10 +85,11 @@ async function boot(): Promise<void> {
   });
   mountChatPane();
 
-  // Esc closes the open chat (unless a modal or the lightbox is up)
+  // Esc closes the open chat (unless a modal, the lightbox or a screen is up)
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
-    if (document.querySelector('#modal-root .modal-overlay, #lightbox:not(.hidden)')) return;
+    // an overlay owns Escape: a modal, the lightbox, or an info/settings screen
+    if (document.querySelector('#modal-root .modal-overlay, #lightbox:not(.hidden), .settings-screen.show')) return;
     if (store.state.activeChatId != null) closeActiveChat();
   });
 

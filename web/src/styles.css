@@ -457,11 +457,22 @@ button {
 
 /* ── chat pane ─────────────────────────────────────────────────────────── */
 #chat-pane {
+  position: relative; /* info screens are absolutely positioned inside it */
   display: flex;
   flex-direction: column;
   min-width: 0;
   min-height: 0;
   background: var(--bg-screen);
+}
+
+/* Two layouts, not four screens: on wide the group/user info takes the right
+   column in place of the conversation; on a phone it is a full screen (the
+   .settings-screen default, position: fixed). */
+@media (min-width: 51.25rem) {
+  #chat-pane > .settings-screen {
+    position: absolute;
+    inset: 0;
+  }
 }
 
 #chat-header {
@@ -3331,4 +3342,9 @@ button,
 .set-group-title {
   -webkit-user-select: none;
   user-select: none;
+}
+
+/* profile fields inside the info screen: same rhythm as the old card */
+.profile-fields {
+  margin-top: var(--s-2);
 }
