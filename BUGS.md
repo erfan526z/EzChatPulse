@@ -502,3 +502,13 @@ keyboard panned the page instead of shrinking the app —
 message bubbles stay selectable. Fourth item (Firefox "install" opens a Firefox
 window, not standalone) is a Firefox Android limitation; Chrome/Edge/Samsung do
 standalone installs.
+
+### Open — animated PNG avatars uploaded before 2026-11-13 sit still
+
+`animated` is only set at upload, and the `acTL` detection landed 2026-11-13. A
+PNG avatar uploaded before that date keeps `animated = 0`, so `?thumb=1` hands
+out a still webp thumbnail. Seen in production: a 65 KB PNG avatar whose `acTL`
+chunk sits before `IDAT` (chunk walk finds it, so current detection would flag
+it) still renders as a still image. Fix is a backfill, tracked as ROADMAP #20:
+scan existing PNGs, set the flag where `acTL` precedes `IDAT`, drop the cached
+thumbnail.
