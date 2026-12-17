@@ -39,3 +39,9 @@ self.addEventListener('notificationclick', (event) => {
     })(),
   );
 });
+
+/* A pass-through fetch handler. Nothing is cached: the app is network-first by
+ * design (a stale shell would be worse than a reload). Chrome's install
+ * criteria want a fetch handler to exist, and this is the honest one —
+ * the browser handles every request exactly as it would without a worker. */
+self.addEventListener('fetch', () => {});

@@ -349,6 +349,76 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── installable: manifest + icons + a worker from the first paint ──────────
+{
+  // a fresh, logged-out visitor: install must be possible before signing in
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(BASE, { waitUntil: 'load' });
+  await page.waitForTimeout(1200);
+
+  const link = await page.evaluate(() => {
+    const el = document.querySelector('link[rel="manifest"]');
+    return el ? el.getAttribute('href') : null;
+  });
+  check('the page links a web app manifest', Boolean(link), String(link));
+
+  const manifest = await page.evaluate(async (href) => {
+    const res = await fetch(href);
+    const json = await res.json();
+    return {
+      status: res.status,
+      type: res.headers.get('content-type'),
+      name: json.name,
+      display: json.display,
+      start: json.start_url,
+      icons: (json.icons || []).map((i) => ({ src: i.src, sizes: i.sizes, purpose: i.purpose })),
+    };
+  }, link);
+  check('the manifest names the app and installs standalone',
+    manifest.name === 'EzChatPulse' && manifest.display === 'standalone' && manifest.start === '/',
+    JSON.stringify({ name: manifest.name, display: manifest.display, start: manifest.start }));
+
+  const wanted = ['192x192', '512x512'];
+  const anyIcons = manifest.icons.filter((i) => (i.purpose ?? 'any') === 'any');
+  const maskable = manifest.icons.filter((i) => i.purpose === 'maskable');
+  check('the manifest declares any + maskable icons at 192 and 512',
+    wanted.every((s) => anyIcons.some((i) => i.sizes === s)) && wanted.every((s) => maskable.some((i) => i.sizes === s)),
+    JSON.stringify(manifest.icons));
+
+  const iconStatuses = await page.evaluate(async (icons) => {
+    const out = [];
+    for (const icon of icons) {
+      const res = await fetch(icon.src);
+      out.push({ src: icon.src, status: res.status, type: res.headers.get('content-type'), bytes: (await res.blob()).size });
+    }
+    return out;
+  }, manifest.icons);
+  check('every declared icon is served as a PNG',
+    iconStatuses.every((i) => i.status === 200 && /png/.test(i.type ?? '') && i.bytes > 800),
+    JSON.stringify(iconStatuses.map((i) => `${i.src}:${i.status}:${i.bytes}`)));
+
+  const sw = await page.evaluate(async () => {
+    if (!('serviceWorker' in navigator)) return null;
+    const reg = await navigator.serviceWorker.ready;
+    return { scope: reg.scope, active: Boolean(reg.active) };
+  });
+  check('the service worker registers before login', Boolean(sw?.active), JSON.stringify(sw));
+
+  // the two iOS-specific bits that make "Add to Home Screen" look right
+  const ios = await page.evaluate(() => ({
+    touch: Boolean(document.querySelector('link[rel="apple-touch-icon"]')),
+    capable: Boolean(document.querySelector('meta[name="apple-mobile-web-app-capable"]')),
+    theme: document.querySelector('meta[name="theme-color"]')?.getAttribute('content'),
+  }));
+  check('iOS home-screen metadata is present', ios.touch && ios.capable && ios.theme === '#111a2f', JSON.stringify(ios));
+  check('no JS errors (installable)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── the admin page: no hints, and it can answer a captcha ────────────────
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';

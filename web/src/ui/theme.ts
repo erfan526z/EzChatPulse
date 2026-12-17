@@ -76,7 +76,8 @@ export function applyTheme(theme: Theme): void {
   document.documentElement.dataset.theme = theme;
   localStorage.setItem(THEME_KEY, theme);
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', theme === 'light' ? '#eef1f7' : '#0b0e1a');
+  // match --bg-screen exactly: in a standalone window this is the title bar
+  if (meta) meta.setAttribute('content', theme === 'light' ? '#ffffff' : '#111a2f');
 }
 
 /** Called once at startup, before anything is painted. */

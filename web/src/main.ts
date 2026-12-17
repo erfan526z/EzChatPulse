@@ -9,7 +9,7 @@ import { mountSidebar } from './ui/sidebar';
 import { mountChatPane } from './ui/chat';
 import { applyAccent, initTheme } from './ui/theme';
 import { mountIcons } from './ui/icons';
-import { initNotifications, closeForActiveChat } from './ui/notifications';
+import { initNotifications, closeForActiveChat, ensureNotifications } from './ui/notifications';
 
 // the sprite must exist before any icon is built
 mountIcons();
@@ -59,6 +59,10 @@ async function enterApp(): Promise<void> {
 async function boot(): Promise<void> {
   // before anything paints: theme from this device, accent from the account
   initTheme();
+  // register the worker on every load, logged in or not: it serves
+  // notification clicks, and a registered worker is what makes the app
+  // installable — Chrome will not offer install without one
+  void ensureNotifications();
   mountSidebar((chatId) => {
     void openChat(chatId);
   });
