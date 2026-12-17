@@ -45,7 +45,10 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const BIO_MAX = 200;
 
 export function avatarUrlOf(fileId: number | null | undefined): string | null {
-  return fileId ? `/api/files/${fileId}?thumb=1` : null;
+  // `v=` is a cache-buster, not a route: responses are cached immutable for a
+  // year, and before migration 16 an animated PNG answered `?thumb=1` with a
+  // still webp — without a new URL the browser never asks again.
+  return fileId ? `/api/files/${fileId}?thumb=1&v=2` : null;
 }
 
 function toDTO(row: {

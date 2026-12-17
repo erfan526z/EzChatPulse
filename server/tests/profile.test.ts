@@ -131,7 +131,7 @@ test('avatar: own image only, exposed in /api/me and chat member lists', async (
     });
     assert.equal(set.status, 200);
     const avatarUrl = ((await set.json()) as any).user.avatarUrl;
-    assert.equal(avatarUrl, `/api/files/${file.id}?thumb=1`);
+    assert.equal(avatarUrl, `/api/files/${file.id}?thumb=1&v=2`);
 
     // alice cannot claim bob's upload
     const theft = await fetch(`${base}/api/me`, {
@@ -162,7 +162,7 @@ test('avatar: own image only, exposed in /api/me and chat member lists', async (
     const detail = await fetch(`${base}/api/chats/${chatId}`, { headers: auth(alice.token) });
     const members = ((await detail.json()) as any).chat.members as Array<any>;
     const bobMember = members.find((m) => m.username === 'bob');
-    assert.equal(bobMember.avatarUrl, `/api/files/${file.id}?thumb=1`);
+    assert.equal(bobMember.avatarUrl, `/api/files/${file.id}?thumb=1&v=2`);
 
     // clearing it
     const cleared = await fetch(`${base}/api/me`, {
