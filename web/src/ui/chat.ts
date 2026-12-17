@@ -508,6 +508,20 @@ export function mountChatPane(): void {
     }, 0);
   }
 
+  // Thumbnails are fetched with a bearer token and swapped in after the first
+  // paint, so a freshly opened chat grows underneath the reader and the scroll
+  // that was correct at render time ends up short of the bottom — by an amount
+  // that depends on how many images the chat has (hence "random but consistent
+  // per chat, across devices"). Follow the growth while still at the bottom.
+  // `stick` is intent, not position: layout growth (a thumbnail arriving, a
+  // caption wrapping) also fires scroll events with the new height, which
+  // flipped the old position-based check to false and left the list stranded
+  // above the newest message. Only a real gesture releases the pin.
+  let stick = true;
+  const rowSizes = new ResizeObserver(() => {
+    if (stick) messagesEl.scrollTop = messagesEl.scrollHeight;
+  });
+
   // ── rendering ─────────────────────────────────────────────────────────
   function renderChat(chat: UIChat): void {
     closeMessageMenu();
@@ -520,6 +534,7 @@ export function mountChatPane(): void {
     messagesEl.innerHTML = '';
     renderMessages(chat);
     renderTypingBar(chat);
+    stick = true;
     scrollToBottom(true);
     refreshTicks();
     // you are looking at it now: drop the OS notification for this chat
@@ -570,7 +585,9 @@ export function mountChatPane(): void {
         sep.appendChild(span);
         messagesEl.appendChild(sep);
       }
-      messagesEl.appendChild(makeMessageNode(chat, msg));
+      const row = makeMessageNode(chat, msg);
+      messagesEl.appendChild(row);
+      rowSizes.observe(row);
     }
     markRuns();
   }
@@ -595,7 +612,9 @@ export function mountChatPane(): void {
       sep.appendChild(span);
       messagesEl.appendChild(sep);
     }
-    messagesEl.appendChild(makeMessageNode(chat, msg));
+    const row = makeMessageNode(chat, msg);
+    messagesEl.appendChild(row);
+    rowSizes.observe(row);
     markRuns();
   }
 
@@ -660,9 +679,23 @@ export function mountChatPane(): void {
     else messagesEl.scrollTo({ top, behavior: 'smooth' });
   }
 
+  // gestures: scrolling up means the reader wants to read history
+  messagesEl.addEventListener('wheel', (e) => {
+    if (e.deltaY < 0) stick = false;
+  }, { passive: true });
+  let touchTop = 0;
+  messagesEl.addEventListener('touchstart', () => { touchTop = messagesEl.scrollTop; }, { passive: true });
+  messagesEl.addEventListener('touchmove', () => {
+    if (messagesEl.scrollTop < touchTop - 4) stick = false;
+  }, { passive: true });
+  messagesEl.addEventListener('keydown', (e) => {
+    if (e.key === 'PageUp' || e.key === 'ArrowUp' || e.key === 'Home') stick = false;
+  });
+
   messagesEl.addEventListener('scroll', () => {
     const chat = store.activeChat();
     atBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < 80;
+    if (atBottom) stick = true;
     if (chat && messagesEl.scrollTop < 60) {
       const first = chat.messages[0];
       if (first && chat.hasMore && !chat.loadingHistory) {

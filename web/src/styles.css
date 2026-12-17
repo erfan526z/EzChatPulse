@@ -64,6 +64,9 @@ button {
 #app {
   height: 100vh;
   height: 100dvh;
+  /* set by pinAppHeight(): the visual viewport, which is what the keyboard
+     actually shrinks. Falls back to dvh when the API is missing */
+  height: var(--app-height, 100dvh);
   overflow: hidden;
 }
 
@@ -3309,3 +3312,23 @@ button.set-row {
 }
 
 .set-avatar-upload .icon { --icon-size: 1.375rem; }
+
+/* a tap-drag on interface chrome should never open the text-selection toolbar
+   (it did, on the settings profile row). Message bubbles stay selectable —
+   copying a message is a feature. */
+button,
+.set-row,
+.set-profile,
+.set-nav-item,
+.set-chips,
+.set-link,
+.drawer-item,
+.chat-item,
+.action-btn,
+.ctx-item,
+.msg-ticks,
+.day-sep,
+.set-group-title {
+  -webkit-user-select: none;
+  user-select: none;
+}

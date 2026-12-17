@@ -56,9 +56,26 @@ async function enterApp(): Promise<void> {
   });
 }
 
+/** Keep the app the size of the *visible* area.
+ *
+ * Chrome honours `interactive-widget=resizes-content` (layout shrinks with the
+ * keyboard); Firefox Android does not, so the keyboard merely pans the page and
+ * the header scrolls away. Pinning --app-height to the visual viewport makes
+ * both behave the same: the app gets shorter instead of sliding up. */
+function pinAppHeight(): void {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const set = (): void => {
+    document.documentElement.style.setProperty('--app-height', `${Math.round(vv.height)}px`);
+  };
+  set();
+  vv.addEventListener('resize', set);
+}
+
 async function boot(): Promise<void> {
   // before anything paints: theme from this device, accent from the account
   initTheme();
+  pinAppHeight();
   // register the worker on every load, logged in or not: it serves
   // notification clicks, and a registered worker is what makes the app
   // installable — Chrome will not offer install without one

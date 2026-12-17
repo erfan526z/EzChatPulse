@@ -350,6 +350,45 @@ const openChat = async (page, name) => {
 }
 
 
+
+// ── late thumbnails must not strand the list above the newest message ──────
+{
+  // the bug only shows when pictures arrive after the open, so delay them
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await ctx.newPage();
+  await page.addInitScript((t) => localStorage.setItem('chatpulse.token', t), auth.token);
+  await page.route(/\/api\/files\//, async (route) => {
+    await new Promise((r) => setTimeout(r, 1200));
+    await route.continue();
+  });
+  await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.chat-item', { timeout: 20000 });
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(3500);
+  const state = await page.evaluate(() => {
+    const el = document.querySelector('#messages');
+    return {
+      gap: Math.round(el.scrollHeight - el.scrollTop - el.clientHeight),
+      loaded: [...el.querySelectorAll('img')].filter((i) => i.complete && i.naturalWidth > 0).length,
+    };
+  });
+  check('delayed thumbnails still land the chat at the bottom', state.gap <= 4 && state.loaded > 0, JSON.stringify(state));
+
+  // and a real scroll-up must not be fought
+  await page.evaluate(() => {
+    const el = document.querySelector('#messages');
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: -200, bubbles: true }));
+    el.scrollTop = 0;
+  });
+  await page.waitForTimeout(600);
+  const stayed = await page.evaluate(() => {
+    const el = document.querySelector('#messages');
+    return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+  });
+  check('scrolling up releases the pin', stayed > 80, `gap ${stayed}px`);
+  await ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in
