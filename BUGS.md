@@ -478,3 +478,13 @@ message short (CSS `scroll-behavior: smooth` animated the initial jump), and the
 profile row keeping its hover fill on touch (`@media (hover: hover)`).
 
 Not built: Web Push for a closed tab / iOS.
+
+**11:27 — installable web app** (`index-mVjbKm9j.js`): manifest.webmanifest
+(standalone, 192/512 any + maskable, theme/background = --bg-screen), icon set
+generated from the ringed-dot mark, apple-touch-icon + iOS meta, theme-color
+follows the theme. The service worker now registers at boot rather than after
+login — Chrome will not offer install without a worker, and a logged-out visitor
+had none — and gained a pass-through fetch handler (nothing cached).
+Live: manifest served as application/manifest+json, all five icons 200, worker
+active and controlling; Chrome's Page.getInstallabilityErrors reports only
+in-incognito.
