@@ -8,6 +8,7 @@ import sharp from 'sharp';
 import { createTestContext, registerUser } from './helpers.js';
 import { config } from '../src/config.js';
 import { isAnimatedPng } from '../src/services/thumbs.js';
+import { runMigrations } from '../src/db.js';
 
 /** True noise: incompressible, so the thumbnail win is measurable (a gradient or
  *  repeating pattern compresses to almost nothing and would flatter the test). */
@@ -266,6 +267,88 @@ test('a plain PNG uploaded next to an APNG still gets its thumbnail', async () =
     const plain = await bigPng(400, 300);
     const { body } = await upload(ctx, alice.token, 'photo.png', 'image/png', plain);
     assert.equal(body.file.thumbUrl, `/api/files/${body.file.id}?thumb=1`, 'static PNG keeps its thumbnail');
+  } finally {
+    await ctx.close();
+    tmp.restore();
+  }
+});
+
+
+test('migration 16 flags an old animated PNG and drops its stale thumbnail', async () => {
+  const tmp = withTempUploads();
+  const ctx = await createTestContext();
+  try {
+    const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+    const apng = makeApng(await bigPng(600, 400));
+    const { body } = await upload(ctx, alice.token, 'old.png', 'image/png', apng);
+    const file = body.file;
+    assert.equal(file.thumbUrl, undefined, 'fresh upload is already animated');
+
+    // age the row to how it looked before the acTL detection existed
+    const row = ctx.db.prepare('SELECT sha256, stored_path FROM files WHERE id = ?').get(file.id) as {
+      sha256: string;
+      stored_path: string;
+    };
+    const thumbRel = path.join(path.dirname(row.stored_path), `${row.sha256}.thumb.webp`);
+    fs.writeFileSync(path.join(config.uploadsDir, thumbRel), Buffer.from('RIFF____WEBP'));
+    ctx.db.prepare('UPDATE files SET animated = 0, thumb_path = ?, thumb_size = 12 WHERE id = ?').run(thumbRel, file.id);
+
+    // run v16 again on purpose
+    ctx.db.prepare('DELETE FROM schema_migrations WHERE version = 16').run();
+    runMigrations(ctx.db);
+
+    const healed = ctx.db.prepare('SELECT animated, thumb_path, thumb_size FROM files WHERE id = ?').get(file.id) as {
+      animated: number;
+      thumb_path: string | null;
+      thumb_size: number | null;
+    };
+    assert.equal(healed.animated, 1, 'flag set from the stored bytes');
+    assert.equal(healed.thumb_path, null, 'stale thumbnail reference cleared');
+    assert.equal(healed.thumb_size, null);
+    assert.equal(fs.existsSync(path.join(config.uploadsDir, thumbRel)), false, 'stale thumbnail file deleted');
+
+    const served = await fetch(`http://127.0.0.1:${ctx.port}/api/files/${file.id}?thumb=1`, {
+      headers: { authorization: `Bearer ${alice.token}` },
+    });
+    assert.equal(served.headers.get('content-type'), 'image/png', '?thumb=1 now serves the original');
+    assert.equal(isAnimatedPng(Buffer.from(await served.arrayBuffer())), true, 'and it still animates');
+  } finally {
+    await ctx.close();
+    tmp.restore();
+  }
+});
+
+test('re-uploading an old animated PNG heals the row instead of returning it stale', async () => {
+  const tmp = withTempUploads();
+  const ctx = await createTestContext();
+  try {
+    const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+    const apng = makeApng(await bigPng(600, 400));
+    const first = await upload(ctx, alice.token, 'avatar.png', 'image/png', apng);
+    const id = first.body.file.id as number;
+
+    // the same file, as an old row that never got flagged
+    const row = ctx.db.prepare('SELECT sha256, stored_path FROM files WHERE id = ?').get(id) as {
+      sha256: string;
+      stored_path: string;
+    };
+    const thumbRel = path.join(path.dirname(row.stored_path), `${row.sha256}.thumb.webp`);
+    fs.writeFileSync(path.join(config.uploadsDir, thumbRel), Buffer.from('RIFF____WEBP'));
+    ctx.db.prepare('UPDATE files SET animated = 0, thumb_path = ? WHERE id = ?').run(thumbRel, id);
+
+    // identical bytes again: dedupe path
+    const again = await upload(ctx, alice.token, 'avatar.png', 'image/png', apng);
+    assert.equal(again.status, 201);
+    assert.equal(again.body.file.id, id, 'same row, content-addressed');
+    assert.equal(again.body.file.thumbUrl, undefined, 'DTO advertises no thumbnail');
+
+    const after = ctx.db.prepare('SELECT animated, thumb_path FROM files WHERE id = ?').get(id) as {
+      animated: number;
+      thumb_path: string | null;
+    };
+    assert.equal(after.animated, 1, 'row healed on dedupe');
+    assert.equal(after.thumb_path, null);
+    assert.equal(fs.existsSync(path.join(config.uploadsDir, thumbRel)), false, 'stale thumbnail file deleted');
   } finally {
     await ctx.close();
     tmp.restore();

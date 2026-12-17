@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import Database from 'better-sqlite3';
 import { config } from './config.js';
+import { isAnimatedPng } from './services/apng.js';
 
 export type Db = Database.Database;
 
@@ -107,6 +108,33 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
     },
   },
   {
+    // v16 — animated PNGs uploaded before 2026-11-13 were never flagged
+    // (the acTL detection landed that day), so ?thumb=1 served them as stills.
+    // Re-detect from the stored bytes and drop the stale thumbnail.
+    version: 16,
+    up(db) {
+      const rows = db
+        .prepare("SELECT id, sha256, stored_path FROM files WHERE mime = 'image/png' AND COALESCE(animated, 0) = 0")
+        .all() as Array<{ id: number; sha256: string; stored_path: string }>;
+      const flag = db.prepare('UPDATE files SET animated = 1 WHERE id = ?');
+      let healed = 0;
+      for (const row of rows) {
+        try {
+          const abs = path.join(config.uploadsDir, row.stored_path);
+          if (!isAnimatedPng(fs.readFileSync(abs))) continue;
+          flag.run(row.id);
+          // the still thumbnail would still win the ?thumb=1 request
+          fs.rmSync(path.join(path.dirname(abs), `${row.sha256}.thumb.webp`), { force: true });
+          db.prepare('UPDATE files SET thumb_path = NULL, thumb_size = NULL WHERE id = ?').run(row.id);
+          healed += 1;
+        } catch {
+          // file gone or unreadable: leave the row as it is
+        }
+      }
+      if (healed > 0) console.log(`migration 16: re-detected ${healed} animated PNG(s)`);
+    },
+  },
+  {
     // v15 — full-text search over message bodies (FTS5, external content so the
     // index stores no copy of the text). Triggers keep it in step with writes;
     // the rebuild backfills whatever already existed.
@@ -183,7 +211,7 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
   },
 ];
 
-function runMigrations(db: Db): void {
+export function runMigrations(db: Db): void {
   db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
     version INTEGER PRIMARY KEY,
     applied_at INTEGER NOT NULL
@@ -195,7 +223,7 @@ function runMigrations(db: Db): void {
     db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(1, Date.now());
   }
   const current = (db.prepare('SELECT MAX(version) AS v FROM schema_migrations').get() as { v: number | null }).v ?? 0;
-  for (const m of migrations) {
+  for (const m of [...migrations].sort((a, b) => a.version - b.version)) {
     if (m.version > current) {
       m.up(db);
       db.prepare('INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)').run(m.version, Date.now());

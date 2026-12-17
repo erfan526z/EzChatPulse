@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { getDb } from '../db.js';
 import type { Db } from '../db.js';
 import { config } from '../config.js';
 import { BadRequest } from '../errors.js';
@@ -30,6 +31,12 @@ export interface StoredFile {
 }
 
 /** The one place a file is turned into its wire shape. */
+
+function storedPathOf(id: number): string {
+  const row = getDb().prepare('SELECT stored_path FROM files WHERE id = ?').get(id) as { stored_path: string } | undefined;
+  return row?.stored_path ?? '';
+}
+
 export function fileDTO(file: {
   id: number;
   name: string;
@@ -80,10 +87,21 @@ export function storeUpload(
   const existing = db.prepare('SELECT id, name, mime, size, animated FROM files WHERE sha256 = ?').get(sha256) as
     | { id: number; name: string; mime: string; size: number; animated: number }
     | undefined;
-  if (existing) return fileDTO(existing);
+  const animated = file.mimetype === 'image/png' && isAnimatedPng(file.buffer) ? 1 : 0;
+
+  if (existing) {
+    // same bytes, but the row may predate APNG detection: heal it here rather
+    // than hand back a stale animated = 0 (which is what a re-upload of an old
+    // animated avatar would otherwise get)
+    if (existing.animated === 0 && animated === 1) {
+      db.prepare('UPDATE files SET animated = 1, thumb_path = NULL, thumb_size = NULL WHERE id = ?').run(existing.id);
+      fs.rmSync(path.join(path.dirname(path.join(config.uploadsDir, storedPathOf(existing.id))), `${sha256}.thumb.webp`), { force: true });
+      return fileDTO({ ...existing, animated: 1 });
+    }
+    return fileDTO(existing);
+  }
 
   // an animated PNG must keep its frames: never thumbnail it (same as GIF)
-  const animated = file.mimetype === 'image/png' && isAnimatedPng(file.buffer) ? 1 : 0;
 
   const subdir = sha256.slice(0, 2);
   const dir = path.join(config.uploadsDir, subdir);
