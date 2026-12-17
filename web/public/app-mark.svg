@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24">
+  <!-- the app mark, drawn in Inkscape on 2026-12-17. A tile, not a line icon:
+       the green background is part of the design, and the green circle is a cut
+       that keeps the inner black ring clear of the bubble's stroke. -->
+  <path d="M 1,18 V 6 C 1,3 3,1 6,1 h 12 c 3,0 5,2 5,5 v 12 c 0,3 -2,5 -5,5 H 6 C 3,23 1,21 1,18 Z" fill="#34d399"/>
+  <path d="M 4,20 V 5 H 20 V 17 H 8 Z" fill="none" stroke="#000000" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="11" r="6" fill="none" stroke="#34d399" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="11" r="5" fill="none" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="12" cy="11" r="2" fill="none" stroke="#000000" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

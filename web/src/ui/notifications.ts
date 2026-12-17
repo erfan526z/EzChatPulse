@@ -202,6 +202,8 @@ function unlockAudio(): void {
 // ── icons ─────────────────────────────────────────────────────────────────
 const iconCache = new Map<string, string>();
 const FALLBACK_ICON = '/notify-icon.png';
+// Android draws the badge as a silhouette, so it needs ink on transparent
+const FALLBACK_BADGE = '/notify-badge.png';
 const MAX_ICON_CACHE = 24;
 
 /**
@@ -288,7 +290,7 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
       silent: prefs.sound !== 'os',
       icon: iconUrl,
       // not in every lib.dom yet; Chrome/Firefox accept it, others ignore it
-      badges: [FALLBACK_ICON],
+      badges: [FALLBACK_BADGE],
       data: { chatId: chat.id },
     } as NotificationOptions & { renotify?: boolean };
     await reg.showNotification(title, options);
