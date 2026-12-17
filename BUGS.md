@@ -488,3 +488,17 @@ had none — and gained a pass-through fetch handler (nothing cached).
 Live: manifest served as application/manifest+json, all five icons 200, worker
 active and controlling; Chrome's Page.getInstallabilityErrors reports only
 in-incognito.
+
+**17 Dec — three bugs from the phone report** (reported through the hermestest
+account: 4 screenshots + notes): (1) chat opening short of the newest message —
+thumbnails arrive after paint and grow the list; a ResizeObserver now follows
+row growth and the pin is released by real gestures, not by position (the first
+attempt was defeated because layout growth also fires scroll events). Verified
+with delayed thumbnails: gap 240 → 0 px, scroll-up still yields. (2) on-screen
+keyboard panned the page instead of shrinking the app —
+`interactive-widget=resizes-content` plus `--app-height` pinned to
+`visualViewport` for Firefox Android which ignores it. (3) tapping the profile
+"Edit ›" opened the text-selection toolbar — chrome is `user-select: none`,
+message bubbles stay selectable. Fourth item (Firefox "install" opens a Firefox
+window, not standalone) is a Firefox Android limitation; Chrome/Edge/Samsung do
+standalone installs.
