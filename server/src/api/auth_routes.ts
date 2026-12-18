@@ -295,7 +295,7 @@ router.patch('/me', requireAuth, wrap(async (req, res) => {
     if (avatarFileId !== null && !Number.isInteger(avatarFileId)) {
       throw new BadRequest('avatarFileId must be a file id or null');
     }
-    setAvatar(getDb(), userId, avatarFileId);
+    await setAvatar(getDb(), userId, avatarFileId);
     privateUser = getPrivateUser(getDb(), userId)!;
     changed = true;
   }

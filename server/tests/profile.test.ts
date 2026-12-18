@@ -1,6 +1,16 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import sharp from 'sharp';
 import { createTestContext, registerUser } from './helpers.js';
+
+/** A real, deliberately non-square PNG: avatars are normalised on set. */
+async function widePng(width = 400, height = 200): Promise<Buffer> {
+  return sharp({
+    create: { width, height, channels: 3, background: { r: 40, g: 180, b: 120 } },
+  })
+    .png()
+    .toBuffer();
+}
 
 function uploadForm(token: string, filename: string, contentType: string, content: Buffer) {
   const boundary = `----proftest${Date.now()}`;
@@ -119,7 +129,7 @@ test('avatar: own image only, exposed in /api/me and chat member lists', async (
     const bob = await registerUser(ctx, 'bob', 'Bob', 'password123');
     const base = `http://127.0.0.1:${ctx.port}`;
 
-    const img = uploadForm(bob.token, 'me.png', 'image/png', Buffer.from('fake png bytes'));
+    const img = uploadForm(bob.token, 'me.png', 'image/png', await widePng());
     const up = await fetch(`${base}/api/upload`, { method: 'POST', headers: img.headers, body: img.body });
     const { file } = (await up.json()) as any;
 
@@ -130,8 +140,15 @@ test('avatar: own image only, exposed in /api/me and chat member lists', async (
       body: JSON.stringify({ avatarFileId: file.id }),
     });
     assert.equal(set.status, 200);
-    const avatarUrl = ((await set.json()) as any).user.avatarUrl;
-    assert.equal(avatarUrl, `/api/files/${file.id}?thumb=1&v=2`);
+    const avatarUrl = ((await set.json()) as any).user.avatarUrl as string;
+    // normalised on set: a new 256x256 square copy, not the 400x200 upload
+    assert.match(avatarUrl, /^\/api\/files\/\d+\?thumb=1&v=2$/);
+    assert.notEqual(avatarUrl, `/api/files/${file.id}?thumb=1&v=2`, 'the original upload is not the avatar');
+    const served = await fetch(`${base}${avatarUrl}`, { headers: { authorization: `Bearer ${bob.token}` } });
+    assert.equal(served.status, 200);
+    const meta = await sharp(Buffer.from(await served.arrayBuffer())).metadata();
+    assert.equal(meta.width, 256);
+    assert.equal(meta.height, 256);
 
     // alice cannot claim bob's upload
     const theft = await fetch(`${base}/api/me`, {
@@ -162,7 +179,7 @@ test('avatar: own image only, exposed in /api/me and chat member lists', async (
     const detail = await fetch(`${base}/api/chats/${chatId}`, { headers: auth(alice.token) });
     const members = ((await detail.json()) as any).chat.members as Array<any>;
     const bobMember = members.find((m) => m.username === 'bob');
-    assert.equal(bobMember.avatarUrl, `/api/files/${file.id}?thumb=1&v=2`);
+    assert.equal(bobMember.avatarUrl, avatarUrl);
 
     // clearing it
     const cleared = await fetch(`${base}/api/me`, {
@@ -185,17 +202,18 @@ test('avatar file is readable by people who share a chat, never by strangers', a
     const eve = await registerUser(ctx, 'eve', 'Eve', 'password123');
     const base = `http://127.0.0.1:${ctx.port}`;
 
-    const img = uploadForm(bob.token, 'me.png', 'image/png', Buffer.from('avatar bytes'));
+    const img = uploadForm(bob.token, 'me.png', 'image/png', await widePng());
     const up = await fetch(`${base}/api/upload`, { method: 'POST', headers: img.headers, body: img.body });
     const { file } = (await up.json()) as any;
-    await fetch(`${base}/api/me`, {
+    const setRes = await fetch(`${base}/api/me`, {
       method: 'PATCH',
       headers: auth(bob.token),
       body: JSON.stringify({ avatarFileId: file.id }),
     });
+    const avatarUrl = ((await setRes.json()) as any).user.avatarUrl as string;
 
     // nobody shares a chat yet → even the avatar is private
-    const stranger = await fetch(`${base}${file.url}`, { headers: { authorization: `Bearer ${alice.token}` } });
+    const stranger = await fetch(`${base}${avatarUrl}`, { headers: { authorization: `Bearer ${alice.token}` } });
     assert.equal(stranger.status, 403, 'an unshared avatar must not be readable');
 
     // after they share a chat, alice can render bob's avatar
@@ -204,11 +222,11 @@ test('avatar file is readable by people who share a chat, never by strangers', a
       headers: auth(alice.token),
       body: JSON.stringify({ type: 'private', userId: bob.user.id }),
     });
-    const allowed = await fetch(`${base}${file.url}`, { headers: { authorization: `Bearer ${alice.token}` } });
+    const allowed = await fetch(`${base}${avatarUrl}`, { headers: { authorization: `Bearer ${alice.token}` } });
     assert.equal(allowed.status, 200);
 
     // eve still cannot
-    const eveTry = await fetch(`${base}${file.url}`, { headers: { authorization: `Bearer ${eve.token}` } });
+    const eveTry = await fetch(`${base}${avatarUrl}`, { headers: { authorization: `Bearer ${eve.token}` } });
     assert.equal(eveTry.status, 403);
   } finally {
     await ctx.close();

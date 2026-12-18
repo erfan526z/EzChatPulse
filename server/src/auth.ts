@@ -4,6 +4,7 @@ import type { Request, Response, NextFunction } from 'express';
 import { config } from './config.js';
 import { getDb, type Db } from './db.js';
 import { BadRequest, Conflict, Unauthorized } from './errors.js';
+import { normaliseAvatar } from './services/avatar.js';
 
 const SALT_ROUNDS = 10;
 
@@ -95,16 +96,15 @@ export function setBio(db: Db, userId: number, bio: string): void {
 }
 
 /** Point the avatar at one of the user's own image files, or clear it with null. */
-export function setAvatar(db: Db, userId: number, fileId: number | null): void {
-  if (fileId !== null) {
-    const file = db.prepare('SELECT id, owner_id, mime FROM files WHERE id = ?').get(fileId) as
-      | { id: number; owner_id: number; mime: string }
-      | undefined;
-    if (!file) throw new BadRequest('File not found');
-    if (file.owner_id !== userId) throw new BadRequest('You can only use a file you uploaded');
-    if (!file.mime.startsWith('image/')) throw new BadRequest('Avatar must be an image');
+export async function setAvatar(db: Db, userId: number, fileId: number | null): Promise<void> {
+  if (fileId === null) {
+    db.prepare('UPDATE users SET avatar_file_id = NULL WHERE id = ?').run(userId);
+    return;
   }
-  db.prepare('UPDATE users SET avatar_file_id = ? WHERE id = ?').run(fileId, userId);
+  // validates, then gives back a 256x256 centre-cropped copy (animated images
+  // keep their original bytes)
+  const finalId = await normaliseAvatar(db, userId, fileId);
+  db.prepare('UPDATE users SET avatar_file_id = ? WHERE id = ?').run(finalId, userId);
 }
 
 /** Set or clear the account accent. Null restores the default. */

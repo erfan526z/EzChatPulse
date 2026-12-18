@@ -354,3 +354,35 @@ test('re-uploading an old animated PNG heals the row instead of returning it sta
     tmp.restore();
   }
 });
+
+test('an animated PNG avatar keeps its frames (normalisation must not flatten it)', async () => {
+  const tmp = withTempUploads();
+  const ctx = await createTestContext();
+  try {
+    const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+    const apng = makeApng(await bigPng(400, 240));
+    const up = await upload(ctx, alice.token, 'avatar.png', 'image/png', apng);
+    const file = up.body.file;
+    assert.equal(file.thumbUrl, undefined, 'animated PNG has no thumbnail');
+
+    const patch = await fetch(`http://127.0.0.1:${ctx.port}/api/me`, {
+      method: 'PATCH',
+      headers: { authorization: `Bearer ${alice.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ avatarFileId: file.id }),
+    });
+    assert.equal(patch.status, 200);
+    const avatarUrl = ((await patch.json()) as any).user.avatarUrl as string;
+    assert.equal(avatarUrl, `/api/files/${file.id}?thumb=1&v=2`, 'the animated original is the avatar');
+
+    const served = await fetch(`http://127.0.0.1:${ctx.port}${avatarUrl}`, {
+      headers: { authorization: `Bearer ${alice.token}` },
+    });
+    assert.equal(served.headers.get('content-type'), 'image/png');
+    const bytes = Buffer.from(await served.arrayBuffer());
+    assert.equal(bytes.length, apng.length, 'byte-identical to what was uploaded');
+    assert.equal(isAnimatedPng(bytes), true, 'still animated');
+  } finally {
+    await ctx.close();
+    tmp.restore();
+  }
+});

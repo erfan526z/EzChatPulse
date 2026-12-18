@@ -517,3 +517,12 @@ Fixed by migration v16: existing PNG rows are re-checked for `acTL` before `IDAT
 flagged and their stale thumbnail dropped; the upload dedupe path heals the same
 way. `runMigrations` also sorts by version now — the array was out of order
 (…10, 15, 14, 13, 12, 11) so a fresh database skipped 11–14.
+
+**18 Dec — notification icon shape, message order, avatar uploads**: the
+notification icon drew a non-square avatar into a square canvas (stretched);
+now centre-cropped. Messages missed while the socket was down were appended to
+the end of the list when the resync returned them, so an older timestamp could
+appear under a newer one; the store inserts chronologically and the view places
+mid-list rows above the following row. Avatars are now normalised server-side on
+set: EXIF rotation, 1:1 centre crop, 256×256 PNG, 8 MB cap; animated images
+(APNG/GIF/WebP) keep their original bytes.
