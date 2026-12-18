@@ -116,11 +116,23 @@ class Store {
         chat.messages.push({ ...msg, pending: false });
       }
     } else if (mode === 'append') {
-      if (!chat.messages.some((m) => m.id === msg.id && m.id !== 0)) chat.messages.push(msg);
+      if (!chat.messages.some((m) => m.id === msg.id && m.id !== 0)) {
+        // Keep the list ordered by time. A message missed while the socket was
+        // down comes back through the resync AFTER newer ones are already on
+        // screen; pushing it to the end put a 9:55 message below a 9:57 one.
+        let at = chat.messages.length;
+        while (at > 0) {
+          const prev = chat.messages[at - 1]!;
+          const inOrder = prev.createdAt < msg.createdAt || (prev.createdAt === msg.createdAt && prev.id <= msg.id);
+          if (inOrder) break;
+          at -= 1;
+        }
+        chat.messages.splice(at, 0, msg);
+      }
     } else {
       chat.messages.unshift(msg);
     }
-    if (mode !== 'prepend') chat.lastMessage = msg;
+    if (mode !== 'prepend') chat.lastMessage = chat.messages[chat.messages.length - 1] ?? msg;
     this.notify();
   }
 

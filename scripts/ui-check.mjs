@@ -450,6 +450,44 @@ const openChat = async (page, name) => {
   await phone.ctx.close();
 }
 
+
+// ── out-of-order delivery keeps the list chronological ────────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(700);
+
+  const order = await page.evaluate(async () => {
+    const mod = await import('/src/store.ts');
+    const store = mod.store;
+    const chatId = store.state.activeChatId;
+    const chat = store.state.chats.get(chatId);
+    const real = chat.messages.filter((m) => m.id > 0);
+    const [a, b] = real.slice(-2);
+    const base = { chatId, senderId: a.senderId, kind: 'text', replyTo: null, editedAt: null };
+    // what a resync brings back: a message older than what is already on screen
+    store.addMessage(chatId, { ...base, id: 900001, text: 'LATE OLDER', createdAt: Math.round((a.createdAt + b.createdAt) / 2) }, 'append');
+    await new Promise((r) => setTimeout(r, 250));
+
+    const keys = () => [...document.querySelectorAll('#messages .msg-row')].map((r) => r.dataset.key);
+    const storeKeys = () => chat.messages.map((m) => (m.tempId ? `t:${m.tempId}` : `m:${m.id}`));
+    const dom = keys();
+    const storeOrder = storeKeys();
+    const probeIdxDom = dom.indexOf('m:900001');
+    const probeIdxStore = storeOrder.indexOf('m:900001');
+    return {
+      sorted: chat.messages.every((m, i, arr) => i === 0 || arr[i - 1].createdAt <= m.createdAt),
+      probeBeforeLast: probeIdxDom >= 0 && probeIdxDom < dom.length - 1,
+      domMatchesStore: dom.join(',') === storeOrder.join(','),
+      probeIdxDom, probeIdxStore, total: dom.length,
+    };
+  });
+  check('a late message is inserted in time order, not pushed to the end',
+    order.sorted && order.probeBeforeLast && order.domMatchesStore, JSON.stringify(order));
+  check('no JS errors (out-of-order)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in

@@ -618,6 +618,41 @@ export function mountChatPane(): void {
     markRuns();
   }
 
+  /** Insert a message between rows already on screen (out-of-order delivery:
+   *  the resync brought a message back after newer ones were drawn). Anchors on
+   *  the first later message that is in the DOM, so order stays chronological. */
+  function insertMessageAt(chat: UIChat, msg: UIMessage, idx: number): void {
+    let anchorEl: HTMLElement | null = null;
+    let nextMsg: UIMessage | undefined;
+    for (let j = idx + 1; j < chat.messages.length; j++) {
+      const cand = chat.messages[j]!;
+      const el = messagesEl.querySelector<HTMLElement>(`.msg-row[data-key="${CSS.escape(keyOf(cand))}"]`);
+      if (el) {
+        anchorEl = el;
+        nextMsg = cand;
+        break;
+      }
+    }
+    if (!anchorEl) {
+      appendMessage(chat, msg);
+      return;
+    }
+    const frag = document.createDocumentFragment();
+    if (nextMsg && dayKey(msg.createdAt) !== dayKey(nextMsg.createdAt)) {
+      const sep = document.createElement('div');
+      sep.className = 'day-sep';
+      const span = document.createElement('span');
+      span.textContent = dayLabel(msg.createdAt);
+      sep.appendChild(span);
+      frag.appendChild(sep);
+    }
+    const row = makeMessageNode(chat, msg);
+    frag.appendChild(row);
+    messagesEl.insertBefore(frag, anchorEl);
+    rowSizes.observe(row);
+    markRuns();
+  }
+
   /** Insert an older message ABOVE the current first row (history pagination).
    *  `idx` is its index in chat.messages; the next message in the array is the
    *  one directly below it (already in the DOM from an earlier notify), so we
@@ -901,6 +936,9 @@ export function mountChatPane(): void {
     const firstRenderedIdx = firstRenderedKey
       ? chat.messages.findIndex((m) => keyOf(m) === firstRenderedKey)
       : -1;
+    const lastRenderedIdx = lastRenderedKey
+      ? chat.messages.findIndex((m) => keyOf(m) === lastRenderedKey)
+      : -1;
     let appended = 0;
     for (let i = 0; i < chat.messages.length; i++) {
       const msg = chat.messages[i]!;
@@ -909,7 +947,10 @@ export function mountChatPane(): void {
       // messages older than the rendered window go on top (history pagination);
       // everything else (new msgs, first-page streaming) appends at the bottom
       if (firstRenderedIdx >= 0 && i < firstRenderedIdx) prependMessage(chat, msg, i);
-      else {
+      else if (lastRenderedIdx >= 0 && i < lastRenderedIdx) {
+        // out-of-order arrival: this message belongs above rows already drawn
+        insertMessageAt(chat, msg, i);
+      } else {
         appendMessage(chat, msg);
         appended++;
       }

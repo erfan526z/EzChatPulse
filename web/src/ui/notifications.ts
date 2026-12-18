@@ -231,7 +231,13 @@ async function avatarIcon(url: string | null | undefined): Promise<string> {
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return FALLBACK_ICON;
-    ctx.drawImage(img, 0, 0, size, size);
+    // centre-crop to a square: drawing the whole picture into a square icon
+    // squashed a wide avatar into a rectangle. The app shows avatars with
+    // background-size: cover, so this matches what the sender sees.
+    const w = img.naturalWidth || size;
+    const h = img.naturalHeight || size;
+    const side = Math.min(w, h);
+    ctx.drawImage(img, (w - side) / 2, (h - side) / 2, side, side, 0, 0, size, size);
     const dataUrl = canvas.toDataURL('image/png');
     if (iconCache.size >= MAX_ICON_CACHE) iconCache.clear();
     iconCache.set(url, dataUrl);
