@@ -3382,3 +3382,8 @@ button,
   font-size: var(--fs-15);
   background: var(--bg-raised);
 }
+
+/* while editing, attaching would send a brand-new message — hide the button */
+#composer.editing #attach-btn {
+  display: none;
+}

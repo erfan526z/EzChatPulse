@@ -9,6 +9,7 @@ import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
 import { closeForChat } from './notifications';
+import { getDraft, setDraft, clearDraft } from './drafts';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 let currentChatId: number | null = null;
@@ -327,18 +328,61 @@ export function mountChatPane(): void {
 
   // ── edit & delete ─────────────────────────────────────────────────────
   let editing: UIMessage | null = null;
+  /** the normal draft, stashed while an edit owns the composer */
+  let pendingDraft = '';
+  let draftTimer: number | null = null;
+
+  /** Persist whatever the composer holds now as this chat's draft. */
+  function saveCurrentDraft(): void {
+    if (currentChatId == null) return;
+    if (editing) {
+      setDraft(currentChatId, { text: pendingDraft, edit: { msgId: editing.id, text: input.value } });
+    } else {
+      setDraft(currentChatId, { text: input.value });
+    }
+  }
+
+  function scheduleDraftSave(): void {
+    if (draftTimer !== null) window.clearTimeout(draftTimer);
+    draftTimer = window.setTimeout(() => {
+      draftTimer = null;
+      saveCurrentDraft();
+    }, 250);
+  }
+
+  /** Restore this chat's draft — text, and an edit if one was left open. */
+  function restoreDraft(chat: UIChat): void {
+    const draft = getDraft(chat.id);
+    pendingDraft = draft?.text ?? '';
+    const pendingEdit = draft?.edit;
+    if (pendingEdit) {
+      const target = chat.messages.find((m) => m.id === pendingEdit.msgId);
+      const mine = target && target.senderId === store.state.session?.user.id;
+      if (target && mine && target.kind === 'text' && !target.deletedAt && target.id > 0) {
+        beginEdit(chat, target, undefined, pendingEdit.text);
+        return;
+      }
+      // the message was deleted while we were away: drop the edit, keep the text
+      setDraft(chat.id, { text: pendingDraft });
+    }
+    input.value = pendingDraft;
+    autoGrow();
+  }
 
   /** Editing lives in the composer: the bubble only gets a marker. */
-  function beginEdit(chat: UIChat, msg: UIMessage, row: HTMLElement): void {
+  function beginEdit(chat: UIChat, msg: UIMessage, row?: HTMLElement, initialText?: string): void {
     if (msg.kind !== 'text' || msg.id <= 0) return;
-    if (editing) cancelEditing();
+    if (!editing) pendingDraft = input.value;
+    else cancelEditing(false);
     editing = msg;
     setReplyingTo(null);
     messagesEl
       .querySelectorAll<HTMLElement>('.msg-row.show-actions')
       .forEach((r) => r.classList.remove('show-actions'));
-    row.classList.add('editing-row');
-    input.value = msg.text ?? '';
+    const targetRow =
+      row ?? messagesEl.querySelector<HTMLElement>(`.msg-row[data-key="${CSS.escape(keyOf(msg))}"]`) ?? undefined;
+    targetRow?.classList.add('editing-row');
+    input.value = initialText ?? msg.text ?? '';
     input.dir = 'auto';
     autoGrow();
     const preview = (msg.text ?? '').replace(/\s+/g, ' ').trim();
@@ -350,20 +394,23 @@ export function mountChatPane(): void {
 
   function setEditingUi(on: boolean): void {
     editBar.classList.toggle('hidden', !on);
+    composerEl.classList.toggle('editing', on);
     sendBtn.classList.toggle('editing', on);
     setIcon(sendBtn, on ? 'apply' : 'send');
     sendBtn.title = on ? 'Save edit' : 'Send';
   }
 
-  function cancelEditing(): void {
+  /** Leave edit mode; the stashed normal draft comes back to the composer. */
+  function cancelEditing(persistDraft = true): void {
     if (!editing) return;
     const target = editing;
     editing = null;
     const row = messagesEl.querySelector<HTMLElement>(`.msg-row[data-key="${CSS.escape(keyOf(target))}"]`);
     row?.classList.remove('editing-row');
-    input.value = '';
+    input.value = pendingDraft;
     autoGrow();
     setEditingUi(false);
+    if (persistDraft) saveCurrentDraft();
   }
 
   // ── message context menu ──────────────────────────────────────────────
@@ -515,6 +562,8 @@ export function mountChatPane(): void {
     refreshTicks();
     // you are looking at it now: drop the OS notification for this chat
     void closeForChat(chat.id);
+    // an unfinished draft (or edit) comes back exactly as it was left
+    restoreDraft(chat);
   }
 
 
@@ -812,6 +861,7 @@ export function mountChatPane(): void {
 
   input.addEventListener('input', () => {
     autoGrow();
+    scheduleDraftSave();
     const now = Date.now();
     const chat = store.activeChat();
     if (chat && now - lastTypingSent > 1500) {
@@ -846,16 +896,18 @@ export function mountChatPane(): void {
     if (editing) {
       const target = editing;
       const unchanged = text === (target.text ?? '');
-      cancelEditing();
+      cancelEditing(); // restores the stashed draft and drops the edit part
       emojiPanel.close();
       if (!unchanged) socket.send({ t: 'msg.edit', cid: chat.id, msgId: target.id, text });
       return;
     }
     sendText(chat.id, text, undefined, replyingTo?.id);
     input.value = '';
+    pendingDraft = '';
     autoGrow();
     emojiPanel.close();
     setReplyingTo(null);
+    clearDraft(chat.id);
   }
 
   sendBtn.addEventListener('click', send);
@@ -896,7 +948,7 @@ export function mountChatPane(): void {
 
   let dragDepth = 0;
   chatPane.addEventListener('dragenter', (e) => {
-    if (!dragHasFiles(e) || !store.activeChat()) return;
+    if (!dragHasFiles(e) || !store.activeChat() || editing) return;
     e.preventDefault();
     dragDepth += 1;
     dropOverlay.classList.remove('hidden');
@@ -913,6 +965,7 @@ export function mountChatPane(): void {
   chatPane.addEventListener('drop', (e) => {
     if (!dragHasFiles(e)) return;
     e.preventDefault();
+    if (editing) return;
     dragDepth = 0;
     dropOverlay.classList.add('hidden');
     const files = Array.from(e.dataTransfer?.files ?? []);
@@ -932,7 +985,7 @@ export function mountChatPane(): void {
 
   async function attachFile(file: File): Promise<void> {
     const chat = store.activeChat();
-    if (!chat) return;
+    if (!chat || editing) return;
     progressWrap.classList.remove('hidden');
     try {
       const { file: meta } = await api.upload(file, (pct) => {
@@ -965,14 +1018,16 @@ export function mountChatPane(): void {
   store.subscribe(() => {
     const chat = store.activeChat();
     if (!chat) {
-      if (editing) cancelEditing();
+      saveCurrentDraft();
+      if (editing) cancelEditing(false);
       currentChatId = null;
       chatPane.classList.add('hidden');
       emptyState.classList.remove('hidden');
       return;
     }
     if (chat.id !== currentChatId) {
-      if (editing) cancelEditing();
+      saveCurrentDraft();
+      if (editing) cancelEditing(false);
       renderChat(chat);
       return;
     }

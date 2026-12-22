@@ -535,3 +535,12 @@ Dragging files onto the conversation no longer navigates the tab away — the
 window guards dragover/drop and the conversation accepts them (upload + send).
 Info pages: actions are now circles under the head (person: Message; group:
 Add member for admins, Leave group), destructive Delete stays in the danger card.
+
+**22 Dec — drafts**: the composer text used to travel with you between chats
+(nothing reset `#msg-input` on switch) and an open edit was simply cancelled.
+Each chat now keeps a draft in localStorage (text + optional edit of one
+message, by id); leaving a chat stores both, returning restores both — an
+unfinished edit comes back armed with its ring. Sending clears the draft;
+Escape/✕ cancels an edit and restores the stashed new-message draft. While
+editing, the attach button hides and file drops are ignored (attaching used to
+send an unrelated new message).

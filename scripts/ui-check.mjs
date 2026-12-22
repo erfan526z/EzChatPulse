@@ -574,6 +574,81 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── drafts: per chat, and an unfinished edit is a draft too ────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const leave = async () => {
+    await page.click('#chat-header .back-btn');
+    await page.waitForTimeout(400);
+  };
+
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(500);
+  await page.fill('#msg-input', 'draft for jack');
+  await page.waitForTimeout(450); // debounce
+  await leave();
+
+  await openChat(page, 'Our Group');
+  await page.waitForTimeout(500);
+  const groupVal = await page.inputValue('#msg-input');
+  await leave();
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(500);
+  const jackVal = await page.inputValue('#msg-input');
+  check('drafts are per chat and come back', groupVal === '' && jackVal === 'draft for jack', JSON.stringify({ groupVal, jackVal }));
+
+  // reload: drafts live in localStorage
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.chat-item', { timeout: 20000 });
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(600);
+  const afterReload = await page.inputValue('#msg-input');
+  check('drafts survive a reload', afterReload === 'draft for jack', JSON.stringify(afterReload));
+
+  // an unfinished edit survives leaving the chat
+  await page.fill('#msg-input', 'edit draft target');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1100);
+  await page.locator('.msg-row').filter({ hasText: 'edit draft target' }).last().click({ button: 'right' });
+  await page.waitForTimeout(300);
+  await page.locator('.ctx-item').filter({ hasText: 'Edit' }).first().click();
+  await page.waitForTimeout(400);
+  await page.fill('#msg-input', 'unsaved edit text');
+  await page.waitForTimeout(450);
+  const attachWhileEditing = await page.evaluate(() => getComputedStyle(document.querySelector('#attach-btn')).display);
+  check('attaching is hidden while editing', attachWhileEditing === 'none', attachWhileEditing);
+
+  await leave();
+  await openChat(page, 'Our Group');
+  await page.waitForTimeout(500);
+  const groupAfterEdit = await page.inputValue('#msg-input');
+  await leave();
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(600);
+  const rearmed = await page.evaluate(() => ({
+    input: document.querySelector('#msg-input').value,
+    editBar: !document.querySelector('#edit-bar').classList.contains('hidden'),
+    ring: document.querySelectorAll('.msg-row.editing-row').length,
+    title: document.querySelector('#send-btn').title,
+  }));
+  check('leaving mid-edit keeps the edit draft; returning re-arms it',
+    groupAfterEdit === '' && rearmed.input === 'unsaved edit text' && rearmed.editBar && rearmed.ring === 1 && rearmed.title === 'Save edit',
+    JSON.stringify({ groupAfterEdit, rearmed }));
+
+  // cancelling the edit does not throw away the normal draft
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  const afterCancel = await page.evaluate(() => ({
+    input: document.querySelector('#msg-input').value,
+    editBar: !document.querySelector('#edit-bar').classList.contains('hidden'),
+    title: document.querySelector('#send-btn').title,
+  }));
+  check('Escape cancels the re-armed edit', afterCancel.input === '' && !afterCancel.editBar && afterCancel.title === 'Send', JSON.stringify(afterCancel));
+  check('no JS errors (drafts)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in
