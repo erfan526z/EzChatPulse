@@ -7,7 +7,7 @@ export function mountLogin(onSuccess: () => void): void {
   const root = document.querySelector('#login-view')!;
   root.innerHTML = `
     <div class="login-card">
-      <div class="login-logo">◉</div>
+      <img class="login-logo" src="/app-mark.svg" alt="" width="48" height="48" />
       <h1>EzChatPulse</h1>
       <p class="login-sub">fast · private · yours</p>
       <div class="login-tabs">

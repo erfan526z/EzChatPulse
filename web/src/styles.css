@@ -128,16 +128,11 @@ button {
 }
 
 .empty-logo {
+  /* the app mark already carries its tile and colour */
+  display: block;
   width: 3.5rem;
   height: 3.5rem;
   margin: 0 auto var(--s-3);
-  border-radius: 1rem;
-  display: grid;
-  place-items: center;
-  font-size: var(--fs-22);
-  color: var(--text-on-accent);
-  background-color: var(--accent);
-  background-image: var(--accent-image);
 }
 
 /* ── avatars ───────────────────────────────────────────────────────────── */
@@ -1167,16 +1162,10 @@ button {
 }
 
 .login-logo {
+  display: block;
   width: 3rem;
   height: 3rem;
   margin: 0 auto var(--s-4);
-  border-radius: 0.875rem;
-  display: grid;
-  place-items: center;
-  font-size: var(--fs-18);
-  color: var(--text-on-accent);
-  background-color: var(--accent);
-  background-image: var(--accent-image);
 }
 
 .login-card h1 {
