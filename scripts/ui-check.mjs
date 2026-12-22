@@ -488,6 +488,92 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── editing lives in the composer; drag & drop; circle action rows ─────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await openChat(page, 'Jack');
+  await page.waitForSelector('#msg-input');
+  await page.waitForTimeout(600);
+
+  // send something of ours to edit
+  await page.fill('#msg-input', 'composer edit probe');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1000);
+
+  await page.locator('.msg-row').filter({ hasText: 'composer edit probe' }).last().click({ button: 'right' });
+  await page.waitForTimeout(300);
+  await page.locator('.ctx-item').filter({ hasText: 'Edit' }).first().click();
+  await page.waitForTimeout(400);
+
+  const editing = await page.evaluate(() => ({
+    input: document.querySelector('#msg-input').value,
+    barHidden: document.querySelector('#edit-bar').classList.contains('hidden'),
+    barText: document.querySelector('#edit-bar')?.textContent ?? '',
+    sendTitle: document.querySelector('#send-btn').title,
+    ring: document.querySelectorAll('.msg-row.editing-row').length,
+    inline: Boolean(document.querySelector('.msg-bubble textarea')),
+  }));
+  check('Edit moves the text into the composer (no inline box)',
+    editing.input === 'composer edit probe' && !editing.barHidden && editing.ring === 1 && !editing.inline && editing.sendTitle === 'Save edit',
+    JSON.stringify(editing));
+  check('the edit bar names the target', editing.barText.includes('composer edit probe'), editing.barText.slice(0, 60));
+
+  // Escape cancels, leaving the message untouched and the chat open
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  const afterEsc = await page.evaluate(() => ({
+    input: document.querySelector('#msg-input').value,
+    barHidden: document.querySelector('#edit-bar').classList.contains('hidden'),
+    title: document.querySelector('#send-btn').title,
+    ring: document.querySelectorAll('.msg-row.editing-row').length,
+    chatOpen: Boolean(document.querySelector('#chat-header')?.offsetParent),
+  }));
+  check('Escape cancels the edit without closing the chat',
+    afterEsc.input === '' && afterEsc.barHidden && afterEsc.title === 'Send' && afterEsc.ring === 0 && afterEsc.chatOpen,
+    JSON.stringify(afterEsc));
+
+  // drag & drop: file over the conversation shows the target, drop sends it
+  const drag = await page.evaluate(async () => {
+    const pane = document.querySelector('#chat-pane');
+    const dt = new DataTransfer();
+    dt.items.add(new File(['dropped file body'], 'dropped-note.txt', { type: 'text/plain' }));
+    pane.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    const overlayShown = !document.querySelector('.drop-overlay')?.classList.contains('hidden');
+    pane.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    await new Promise((r) => setTimeout(r, 1800));
+    return {
+      overlayShown,
+      overlayHiddenAfter: document.querySelector('.drop-overlay')?.classList.contains('hidden'),
+      sent: document.querySelector('#messages')?.textContent.includes('dropped-note.txt') ?? false,
+    };
+  });
+  check('dropping a file on the conversation sends it', drag.overlayShown && drag.overlayHiddenAfter && drag.sent, JSON.stringify(drag));
+
+  // circle rows: group (admin) and person — leave Jack first (private header opens a profile)
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await openChat(page, 'Our Group');
+  await page.waitForTimeout(600);
+  await page.click('.chat-header-main');
+  await page.waitForTimeout(700);
+  const groupCircles = await page.evaluate(() => [...document.querySelectorAll('.ci-action .ci-action-label')].map((l) => l.textContent));
+  check('group actions are circles under the head', groupCircles.includes('Add member') && groupCircles.includes('Leave group'), JSON.stringify(groupCircles));
+
+  await page.locator('.ci-member').nth(1).click();
+  await page.waitForTimeout(800);
+  const profCircles = await page.evaluate(() => {
+    const screen = document.querySelector('.profile-screen');
+    return {
+      labels: [...(screen?.querySelectorAll('.ci-action .ci-action-label') ?? [])].map((l) => l.textContent),
+      hasCircle: Boolean(screen?.querySelector('.ci-action-circle svg')),
+    };
+  });
+  check('a person has one Message circle', profCircles.labels.join(',') === 'Message' && profCircles.hasCircle, JSON.stringify(profCircles));
+  check('no JS errors (edit · drop · circles)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in
@@ -746,7 +832,8 @@ const openChat = async (page, name) => {
       sub: s.querySelector('.ci-sub')?.textContent,
       members: s.querySelectorAll('.ci-member').length,
       desc: Boolean(s.querySelector('.ci-desc-text, .ci-desc-empty')),
-      actions: s.querySelectorAll('.ci-actions button, .ci-danger .label').length,
+      actions: s.querySelectorAll('.ci-action, .ci-danger .label').length,
+      circles: [...s.querySelectorAll('.ci-action .ci-action-label')].map((l) => l.textContent),
     };
   });
   check('group header opens group info', Boolean(info) && info.members > 0, `${groupTitle} · ${info?.members} members`);

@@ -5,6 +5,7 @@ import { openChat } from '../actions';
 import { avatarEl, formatLastSeen } from './format';
 import { toast } from './toast';
 import { pushBackLayer } from './back-stack';
+import { actionRow } from './action-row';
 
 /**
  * A person's profile — the same screen shape as group info (chat-info.ts).
@@ -105,6 +106,28 @@ export async function openProfile(userId: number): Promise<void> {
   );
   scroll.appendChild(head);
 
+  if (!isMe) {
+    scroll.appendChild(
+      actionRow([
+        {
+          icon: 'send',
+          label: 'Message',
+          onClick: () => {
+            void (async () => {
+              try {
+                const { chatId } = await api.createPrivate(user.id);
+                close();
+                await openChat(chatId);
+              } catch {
+                toast('Could not open that chat', 'error');
+              }
+            })();
+          },
+        },
+      ]),
+    );
+  }
+
   // ── fields: value above its label ───────────────────────────────────────
   const fieldGroup = (value: string, label: string): HTMLDivElement => {
     const group = el('div', 'profile-field');
@@ -144,19 +167,5 @@ export async function openProfile(userId: number): Promise<void> {
       scroll.appendChild(list);
     }
 
-    const actions = el('div', 'ci-actions');
-    const msgBtn = el('button', 'set-save', 'Message');
-    msgBtn.type = 'button';
-    msgBtn.addEventListener('click', async () => {
-      try {
-        const { chatId } = await api.createPrivate(user.id);
-        close();
-        await openChat(chatId);
-      } catch {
-        toast('Could not open that chat', 'error');
-      }
-    });
-    actions.appendChild(msgBtn);
-    scroll.appendChild(actions);
   }
 }

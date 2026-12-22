@@ -526,3 +526,12 @@ appear under a newer one; the store inserts chronologically and the view places
 mid-list rows above the following row. Avatars are now normalised server-side on
 set: EXIF rotation, 1:1 centre crop, 256×256 PNG, 8 MB cap; animated images
 (APNG/GIF/WebP) keep their original bytes.
+
+**22 Dec — UX round from the test-account notes**: empty state and login screen
+replaced the old ✓ glyph with /app-mark.svg. Editing moved from an inline box in
+the bubble into the composer (prefilled text, "Editing: …" bar with cancel, send
+button turns into apply, Escape cancels, target bubble ringed and dimmed).
+Dragging files onto the conversation no longer navigates the tab away — the
+window guards dragover/drop and the conversation accepts them (upload + send).
+Info pages: actions are now circles under the head (person: Message; group:
+Add member for admins, Leave group), destructive Delete stays in the danger card.

@@ -281,7 +281,7 @@ export function mountChatPane(): void {
       if (dt > 400 || Math.hypot(t.clientX - tStartX, t.clientY - tStartY) > 10) return;
       const target = e.target as HTMLElement;
       // don't hijack taps on images (lightbox) or download links
-      if (target.closest('.msg-content img, .file-dl, a, .edit-input, .ctx-menu')) return;
+      if (target.closest('.msg-content img, .file-dl, a, .ctx-menu')) return;
       e.preventDefault();
       const rect = row.getBoundingClientRect();
       openMessageMenu(chat, msg, row, rect.left + rect.width / 2, rect.top);
@@ -326,68 +326,44 @@ export function mountChatPane(): void {
   }
 
   // ── edit & delete ─────────────────────────────────────────────────────
-  let editingKey: string | null = null;
+  let editing: UIMessage | null = null;
 
-  /** Rebuild one row from its store message (used to cancel an edit). */
-  function rebuildRow(chat: UIChat, msg: UIMessage): void {
-    const el = messagesEl.querySelector<HTMLElement>(`.msg-row[data-key="${CSS.escape(keyOf(msg))}"]`);
-    if (!el) return;
-    el.replaceWith(makeMessageNode(chat, msg));
+  /** Editing lives in the composer: the bubble only gets a marker. */
+  function beginEdit(chat: UIChat, msg: UIMessage, row: HTMLElement): void {
+    if (msg.kind !== 'text' || msg.id <= 0) return;
+    if (editing) cancelEditing();
+    editing = msg;
+    setReplyingTo(null);
+    messagesEl
+      .querySelectorAll<HTMLElement>('.msg-row.show-actions')
+      .forEach((r) => r.classList.remove('show-actions'));
+    row.classList.add('editing-row');
+    input.value = msg.text ?? '';
+    input.dir = 'auto';
+    autoGrow();
+    const preview = (msg.text ?? '').replace(/\s+/g, ' ').trim();
+    editInfo.textContent = preview ? `Editing: ${preview}` : 'Editing message';
+    setEditingUi(true);
+    input.focus();
+    input.setSelectionRange(input.value.length, input.value.length);
   }
 
-  function beginEdit(chat: UIChat, msg: UIMessage, row: HTMLElement): void {
-    const bubble = row.querySelector<HTMLElement>('.msg-bubble');
-    if (!bubble) return;
-    editingKey = keyOf(msg);
-    messagesEl.querySelectorAll<HTMLElement>('.msg-row.show-actions').forEach((r) => r.classList.remove('show-actions'));
-    bubble.innerHTML = '';
-    const ta = document.createElement('textarea');
-    ta.className = 'edit-input';
-    ta.value = msg.text ?? '';
-    ta.maxLength = 4096;
-    ta.dir = 'auto';
-    const bar = document.createElement('div');
-    bar.className = 'edit-bar';
-    const save = document.createElement('button');
-    save.className = 'edit-save';
-    save.appendChild(icon('apply', { size: 18 }));
-    save.appendChild(document.createTextNode('Save'));
-    const cancel = document.createElement('button');
-    cancel.className = 'edit-cancel';
-    cancel.appendChild(icon('cancel', { size: 18 }));
-    cancel.appendChild(document.createTextNode('Cancel'));
-    bar.append(save, cancel);
-    bubble.append(ta, bar);
-    ta.focus();
-    ta.setSelectionRange(ta.value.length, ta.value.length);
-    const finish = (): void => {
-      editingKey = null;
-    };
-    save.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const text = ta.value.trim();
-      if (!text) return;
-      finish();
-      socket.send({ t: 'msg.edit', cid: chat.id, msgId: msg.id, text });
-    });
-    cancel.addEventListener('click', (e) => {
-      e.stopPropagation();
-      finish();
-      rebuildRow(chat, msg);
-    });
-    ta.addEventListener('keydown', (e) => {
-      e.stopPropagation();
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        const text = ta.value.trim();
-        if (!text) return;
-        finish();
-        socket.send({ t: 'msg.edit', cid: chat.id, msgId: msg.id, text });
-      } else if (e.key === 'Escape') {
-        finish();
-        rebuildRow(chat, msg);
-      }
-    });
+  function setEditingUi(on: boolean): void {
+    editBar.classList.toggle('hidden', !on);
+    sendBtn.classList.toggle('editing', on);
+    setIcon(sendBtn, on ? 'apply' : 'send');
+    sendBtn.title = on ? 'Save edit' : 'Send';
+  }
+
+  function cancelEditing(): void {
+    if (!editing) return;
+    const target = editing;
+    editing = null;
+    const row = messagesEl.querySelector<HTMLElement>(`.msg-row[data-key="${CSS.escape(keyOf(target))}"]`);
+    row?.classList.remove('editing-row');
+    input.value = '';
+    autoGrow();
+    setEditingUi(false);
   }
 
   // ── message context menu ──────────────────────────────────────────────
@@ -749,6 +725,7 @@ export function mountChatPane(): void {
       <button type="button" id="verify-banner-btn" class="verify-banner-btn">Add email</button>
     </div>
     <div id="reply-bar" class="reply-bar hidden"></div>
+    <div id="edit-bar" class="reply-bar edit-bar hidden"></div>
     <div id="composer-row">
       <button id="attach-btn" class="icon-btn attach-btn" title="Attach file"></button>
       <button id="emoji-btn" class="icon-btn emoji-btn" title="Emoji"></button>
@@ -789,6 +766,15 @@ export function mountChatPane(): void {
 
   // ── reply state ───────────────────────────────────────────────────────
   let replyingTo: UIMessage | null = null;
+  const editBar = document.querySelector('#edit-bar') as HTMLDivElement;
+  const editInfo = document.createElement('div');
+  editInfo.className = 'reply-info';
+  const editClose = document.createElement('button');
+  editClose.className = 'reply-close';
+  editClose.title = 'Cancel edit';
+  setIcon(editClose, 'cancel');
+  editBar.append(editInfo, editClose);
+  editClose.addEventListener('click', () => cancelEditing());
   const replyBar = document.querySelector('#reply-bar') as HTMLDivElement;
   const replyInfo = document.createElement('div');
   replyInfo.className = 'reply-info';
@@ -807,6 +793,7 @@ export function mountChatPane(): void {
   }
 
   function setReplyingTo(msg: UIMessage | null): void {
+    if (msg && editing) cancelEditing();
     replyingTo = msg;
     if (msg) {
       const chat = store.activeChat();
@@ -856,6 +843,14 @@ export function mountChatPane(): void {
     const chat = store.activeChat();
     const text = input.value.trim();
     if (!chat || !text) return;
+    if (editing) {
+      const target = editing;
+      const unchanged = text === (target.text ?? '');
+      cancelEditing();
+      emojiPanel.close();
+      if (!unchanged) socket.send({ t: 'msg.edit', cid: chat.id, msgId: target.id, text });
+      return;
+    }
     sendText(chat.id, text, undefined, replyingTo?.id);
     input.value = '';
     autoGrow();
@@ -865,6 +860,12 @@ export function mountChatPane(): void {
 
   sendBtn.addEventListener('click', send);
   input.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && editing) {
+      e.preventDefault();
+      e.stopPropagation();
+      cancelEditing();
+      return;
+    }
     if (e.key !== 'Enter' || e.isComposing) return;
     // phones have no Shift — Enter must insert a newline there (send via ➤)
     if (window.matchMedia('(pointer: coarse)').matches) return;
@@ -872,6 +873,53 @@ export function mountChatPane(): void {
       e.preventDefault();
       send();
     }
+  });
+
+  // ── drag & drop: a file dropped anywhere must not navigate the tab away ──
+  const dropOverlay = document.createElement('div');
+  dropOverlay.className = 'drop-overlay hidden';
+  const dropText = document.createElement('div');
+  dropText.className = 'drop-overlay-box';
+  dropText.textContent = 'Drop to send';
+  dropOverlay.appendChild(dropText);
+  chatPane.appendChild(dropOverlay);
+
+  const dragHasFiles = (e: DragEvent): boolean => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+
+  // window level: swallow the drop so the browser does not open the file
+  window.addEventListener('dragover', (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+  window.addEventListener('drop', (e) => {
+    if (dragHasFiles(e)) e.preventDefault();
+  });
+
+  let dragDepth = 0;
+  chatPane.addEventListener('dragenter', (e) => {
+    if (!dragHasFiles(e) || !store.activeChat()) return;
+    e.preventDefault();
+    dragDepth += 1;
+    dropOverlay.classList.remove('hidden');
+  });
+  chatPane.addEventListener('dragover', (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  chatPane.addEventListener('dragleave', () => {
+    dragDepth = Math.max(0, dragDepth - 1);
+    if (dragDepth === 0) dropOverlay.classList.add('hidden');
+  });
+  chatPane.addEventListener('drop', (e) => {
+    if (!dragHasFiles(e)) return;
+    e.preventDefault();
+    dragDepth = 0;
+    dropOverlay.classList.add('hidden');
+    const files = Array.from(e.dataTransfer?.files ?? []);
+    if (!files.length || !store.activeChat()) return;
+    void (async () => {
+      for (const f of files) await attachFile(f);
+    })();
   });
 
   attachBtn.addEventListener('click', () => fileInput.click());
@@ -917,12 +965,14 @@ export function mountChatPane(): void {
   store.subscribe(() => {
     const chat = store.activeChat();
     if (!chat) {
+      if (editing) cancelEditing();
       currentChatId = null;
       chatPane.classList.add('hidden');
       emptyState.classList.remove('hidden');
       return;
     }
     if (chat.id !== currentChatId) {
+      if (editing) cancelEditing();
       renderChat(chat);
       return;
     }

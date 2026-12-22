@@ -5,6 +5,7 @@ import { avatarEl, formatLastSeen } from './format';
 import { openProfile } from './profile';
 import { pushBackLayer } from './back-stack';
 import { confirmDialog, toast } from './toast';
+import { actionRow, type ActionSpec } from './action-row';
 import type { MemberInfo, UIChat } from '../types';
 
 /**
@@ -109,6 +110,12 @@ export function openChatInfo(chat: UIChat): void {
     );
     scroll.appendChild(head);
 
+    // the circle row: adding is an admin action, leaving is everyone's
+    const actions: ActionSpec[] = [];
+    if (amAdmin) actions.push({ icon: 'add-member', label: 'Add member', onClick: () => openAddMember(chatNow) });
+    actions.push({ icon: 'leave', label: 'Leave group', onClick: () => void leaveGroup(chatNow, amAdmin) });
+    scroll.appendChild(actionRow(actions));
+
     // description
     const desc = el('div', 'ci-card');
     const descText = (chatNow.description ?? '').trim();
@@ -129,22 +136,9 @@ export function openChatInfo(chat: UIChat): void {
     for (const member of members) list.appendChild(memberRow(chatNow, member, amAdmin, myId));
     scroll.appendChild(list);
 
-    // actions
-    const actions = el('div', 'ci-actions');
-    const add = el('button', 'set-save secondary', 'Add member');
-    add.addEventListener('click', () => openAddMember(chatNow));
-    actions.appendChild(add);
-    scroll.appendChild(actions);
-
-    const danger = el('div', 'set-card ci-danger');
-    const leave = el('button', 'set-row clickable danger');
-    leave.type = 'button';
-    const leaveText = el('div', 'set-row-text');
-    leaveText.appendChild(el('div', 'label', 'Leave group'));
-    leave.appendChild(leaveText);
-    leave.addEventListener('click', () => void leaveGroup(chatNow, amAdmin));
-    danger.appendChild(leave);
+    // destructive only: Leave is in the circle row above
     if (amAdmin) {
+      const danger = el('div', 'set-card ci-danger');
       const del = el('button', 'set-row clickable danger');
       del.type = 'button';
       const delText = el('div', 'set-row-text');
@@ -152,8 +146,8 @@ export function openChatInfo(chat: UIChat): void {
       del.appendChild(delText);
       del.addEventListener('click', () => void deleteGroup(chatNow));
       danger.appendChild(del);
+      scroll.appendChild(danger);
     }
-    scroll.appendChild(danger);
   }
 
   function memberRow(chatNow: UIChat, member: MemberInfo, amAdmin: boolean, myId: number): HTMLElement {

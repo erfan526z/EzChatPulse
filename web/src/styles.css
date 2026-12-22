@@ -985,21 +985,6 @@ button {
   text-overflow: ellipsis;
 }
 
-.edit-input {
-  flex: 1;
-  min-width: 0;
-  padding: 0.5rem var(--s-3);
-  border-radius: var(--r-input);
-  border: 1px solid var(--border);
-  background: var(--bg-raised);
-  color: var(--text-1);
-  font: inherit;
-  font-size: var(--fs-14);
-  outline: none;
-}
-
-.edit-save,
-.edit-cancel,
 .reply-close {
   flex: 0 0 auto;
   display: inline-flex;
@@ -1014,11 +999,6 @@ button {
   cursor: pointer;
 }
 
-.edit-save {
-  color: var(--text-on-accent);
-  background-color: var(--accent);
-  background-image: var(--accent-image);
-}
 
 /* ── composer ──────────────────────────────────────────────────────────── */
 #composer {
@@ -3095,16 +3075,46 @@ button.set-row {
   color: var(--text-3);
 }
 
-.ci-actions {
+/* info-page actions: circles under the head, label underneath */
+.ci-action-row {
   display: flex;
-  gap: var(--s-2);
-  margin: var(--s-4) var(--s-3) 0;
+  justify-content: center;
+  gap: var(--s-6);
+  margin: var(--s-4) 0 var(--s-2);
 }
 
-.ci-actions .set-save {
-  flex: 1;
-  padding: 0.7rem var(--s-4);
-  margin: 0;
+.ci-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-2);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.ci-action-circle {
+  display: grid;
+  place-items: center;
+  width: 3rem;
+  height: 3rem;
+  border-radius: 50%;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-raised);
+  color: var(--text-1);
+}
+
+.ci-action:hover .ci-action-circle,
+.ci-action:focus-visible .ci-action-circle {
+  background: var(--bg-press);
+}
+
+.ci-action-label {
+  font-size: var(--fs-12);
+  color: var(--text-2);
 }
 
 /* the info page follows the same centred measure as settings on wide screens */
@@ -3336,4 +3346,39 @@ button,
 /* profile fields inside the info screen: same rhythm as the old card */
 .profile-fields {
   margin-top: var(--s-2);
+}
+
+/* the message being edited gets a ring; the text lives in the composer */
+.msg-row.editing-row .msg-bubble {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* dim the edited text so the composer visibly owns it while editing */
+.msg-row.editing-row .msg-content {
+  opacity: 0.45;
+}
+
+/* drag & drop: overlay over the conversation while a file hovers */
+.drop-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--bg-screen) 72%, transparent);
+  pointer-events: none;
+}
+
+.drop-overlay.hidden {
+  display: none;
+}
+
+.drop-overlay-box {
+  padding: var(--s-4) var(--s-6);
+  border: 2px dashed var(--accent);
+  border-radius: 1rem;
+  color: var(--text-1);
+  font-size: var(--fs-15);
+  background: var(--bg-raised);
 }
