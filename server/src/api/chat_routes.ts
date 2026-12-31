@@ -15,6 +15,7 @@ import {
   deleteGroup,
 } from '../services/chats.js';
 import { listMessages, listMessagesAround, markRead } from '../services/messages.js';
+import { messagesSince } from '../services/catch-up.js';
 import { broadcastToChat, sendToUser } from '../ws/hub.js';
 import { memberIds } from '../services/membership.js';
 import { searchMessages, SEARCH_MIN_QUERY } from '../services/search.js';
@@ -74,6 +75,11 @@ router.get('/search', requireAuth, wrap(async (req, res) => {
 
 router.get('/chats/:id/messages', requireAuth, wrap(async (req, res) => {
   const chatId = Number(req.params.id);
+  if (req.query.since !== undefined) {
+    if (req.query.before !== undefined || req.query.around !== undefined) throw new BadRequest('Choose one message cursor');
+    res.json(messagesSince(getDb(), req.userId, chatId, req.query.since, req.query.limit));
+    return;
+  }
   const before = req.query.before != null ? Number(req.query.before) : undefined;
   const around = req.query.around != null ? Number(req.query.around) : undefined;
   const limit = req.query.limit != null ? Number(req.query.limit) : 50;

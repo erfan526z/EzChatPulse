@@ -26,19 +26,43 @@ export async function loadChatDetail(chatId: number): Promise<void> {
  * open chat; merging by message id keeps scroll position and pending sends.
  */
 export async function resyncAfterReconnect(): Promise<void> {
+  // Capture before the first await: a live delivery during the chat-list request
+  // must not advance the start of this catch-up past the missed messages.
+  const active = store.activeChat();
+  const highest = (): number => active?.messages.reduce((id, m) => Math.max(id, m.id), 0) ?? 0;
+  const since = highest();
   try {
     await refreshChats();
   } catch (err) {
     console.warn('resync: chat list failed', err);
   }
 
-  const chatId = store.state.activeChatId;
-  if (chatId == null) return;
+  if (!active) return;
+  const chatId = active.id;
   try {
-    const { messages } = await api.messages(chatId); // newest page, newest-first
-    for (const m of [...messages].reverse()) store.addMessage(chatId, m, 'append');
-    const last = store.state.chats.get(chatId)?.messages.at(-1);
-    if (last && last.id > 0) socket.send({ t: 'read', cid: chatId, msgId: last.id });
+    const first = await api.messagesSince(chatId, since);
+    for (const m of first.messages) store.addMessage(chatId, m, 'append');
+    if (first.hasMore) {
+      // Fall back to the newest page. If it doesn't overlap the first batch,
+      // bridge the middle too, stopping at that snapshot even in a busy chat.
+      const { messages } = await api.messages(chatId);
+      const newest = messages.reverse();
+      const boundary = newest[0]?.id ?? 0;
+      let cursor = first.messages.at(-1)?.id ?? since;
+      while (cursor + 1 < boundary) {
+        const page = await api.messagesSince(chatId, cursor);
+        for (const m of page.messages) store.addMessage(chatId, m, 'append');
+        if (!page.hasMore || !page.messages.length) break;
+        cursor = page.messages.at(-1)!.id;
+      }
+      for (const m of newest) store.addMessage(chatId, m, 'append');
+    }
+    const last = highest();
+    if (last > 0 && store.activeChat() === active) {
+      active.unread = 0;
+      store.touch();
+      socket.send({ t: 'read', cid: chatId, msgId: last });
+    }
   } catch (err) {
     console.warn('resync: messages failed', err);
   }

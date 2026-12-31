@@ -37,7 +37,7 @@ export interface MessageRow {
   f_size: number | null;
 }
 
-const MESSAGE_SELECT = `
+export const MESSAGE_SELECT = `
   SELECT m.id, m.chat_id, m.sender_id, u.display_name AS sender_name,
          m.kind, m.text, m.reply_to, m.created_at, m.edited_at, m.deleted_at,
          f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size
