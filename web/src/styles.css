@@ -1520,7 +1520,9 @@ button {
 }
 
 .set-hint {
-  margin: 0 0 var(--s-2);
+  /* aligned with the cards (which sit at 0 var(--s-3) inside the scroll area);
+     hints written directly in a section used to run edge to edge */
+  margin: 0 var(--s-3) var(--s-2);
   font-size: var(--fs-12);
   color: var(--text-3);
   line-height: 1.5;

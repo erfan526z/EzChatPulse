@@ -508,7 +508,7 @@ export function openSettings(): void {
       emailInput.value = me.email;
       emailInput.disabled = true;
       emailSave.style.display = 'none';
-      emailSub.textContent = `${me.email} — ${me.emailVerified ? 'verified' : 'not confirmed'}`;
+      emailSub.textContent = me.email; // the editor below already shows the status
       emailRow.value.textContent = '';
       emailStatus.textContent = me.emailVerified
         ? '✓ verified'
