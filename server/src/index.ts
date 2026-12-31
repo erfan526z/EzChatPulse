@@ -21,8 +21,11 @@ import { resetPageHandler } from './pages/reset.js';
 import { mountWebClient } from './static.js';
 import { noStoreApi } from './api-cache.js';
 import { gzipJson } from './api-compress.js';
+import { securityHeaders } from './security-headers.js';
 
 const app = express();
+app.disable('x-powered-by');
+app.use(securityHeaders());
 app.use(express.json({ limit: '100kb' }));
 
 // API answers are live, per-user data: never let a browser or CDN cache them
@@ -138,7 +141,9 @@ const server = https.createServer(
   app,
 );
 
-const wss = new WebSocketServer({ server, path: '/ws' });
+// every client frame is a small JSON message (max 4096-char text); keep the
+// parser bounded so a big frame cannot cost the process time or memory
+const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 wss.on('connection', (ws: WebSocket) => handleConnection(ws));
 
 server.listen(config.port, config.host, () => {
