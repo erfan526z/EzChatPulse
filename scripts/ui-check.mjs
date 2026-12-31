@@ -591,6 +591,56 @@ const openChat = async (page, name) => {
     !afterCancel.dialog && !afterCancel.hasCancelName && rowsAfterCancel === rowsBeforeCancel,
     JSON.stringify({ ...afterCancel, rowsBeforeCancel, rowsAfterCancel }));
 
+  // a file message edits its caption through the same Edit flow
+  // (row-scoped by file name: the dev dataset persists between runs, and the
+  // picker checks above already left newer messages)
+  const fileRow = page.locator('.msg-row').filter({ hasText: 'dropped-note.txt' }).last();
+  await fileRow.click({ button: 'right' });
+  await page.waitForTimeout(300);
+  const capHasEdit = await page.locator('.ctx-item').filter({ hasText: 'Edit' }).count();
+  await page.locator('.ctx-item').filter({ hasText: 'Edit' }).first().click();
+  await page.waitForTimeout(400);
+  const capEditState = await page.evaluate(() => ({
+    bar: document.querySelector('#edit-bar')?.textContent ?? '',
+    value: document.querySelector('#msg-input')?.value,
+    placeholder: document.querySelector('#msg-input')?.getAttribute('placeholder'),
+  }));
+  await page.fill('#msg-input', 'edited caption');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1300);
+  const capEdited = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#messages .msg-row')].filter((r) => r.textContent.includes('dropped-note.txt'));
+    const row = rows[rows.length - 1]?.textContent ?? '';
+    return {
+      hasNew: row.includes('edited caption'),
+      hasOld: row.includes('dropped caption'),
+      barHidden: document.querySelector('#edit-bar')?.classList.contains('hidden'),
+    };
+  });
+  check('a file message\'s caption is editable from the menu',
+    capHasEdit === 1 && capEditState.value === 'dropped caption' && capEditState.bar.startsWith('Editing caption') &&
+      capEditState.placeholder === 'Caption' && capEdited.hasNew && !capEdited.hasOld && capEdited.barHidden,
+    JSON.stringify({ capHasEdit, capEditState, capEdited }));
+
+  // and clearing it is allowed (text messages still refuse an empty body)
+  await page.locator('.msg-row').filter({ hasText: 'dropped-note.txt' }).last().click({ button: 'right' });
+  await page.waitForTimeout(300);
+  await page.locator('.ctx-item').filter({ hasText: 'Edit' }).first().click();
+  await page.waitForTimeout(400);
+  await page.fill('#msg-input', '');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1200);
+  const capCleared = await page.evaluate(() => {
+    const rows = [...document.querySelectorAll('#messages .msg-row')].filter((r) => r.textContent.includes('dropped-note.txt'));
+    const row = rows[rows.length - 1]?.textContent ?? '';
+    return {
+      hasCaption: row.includes('edited caption'),
+      barHidden: document.querySelector('#edit-bar')?.classList.contains('hidden'),
+    };
+  });
+  check('clearing a media caption sends an empty edit',
+    !capCleared.hasCaption && capCleared.barHidden, JSON.stringify(capCleared));
+
   // circle rows: group (admin) and person — leave Jack first (private header opens a profile)
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);

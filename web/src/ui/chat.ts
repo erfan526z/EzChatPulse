@@ -371,7 +371,7 @@ export function mountChatPane(): void {
     if (pendingEdit) {
       const target = chat.messages.find((m) => m.id === pendingEdit.msgId);
       const mine = target && target.senderId === store.state.session?.user.id;
-      if (target && mine && target.kind === 'text' && !target.deletedAt && target.id > 0) {
+      if (target && mine && !target.deletedAt && target.id > 0) {
         beginEdit(chat, target, undefined, pendingEdit.text);
         return;
       }
@@ -384,7 +384,7 @@ export function mountChatPane(): void {
 
   /** Editing lives in the composer: the bubble only gets a marker. */
   function beginEdit(chat: UIChat, msg: UIMessage, row?: HTMLElement, initialText?: string): void {
-    if (msg.kind !== 'text' || msg.id <= 0) return;
+    if (msg.id <= 0) return;
     if (!editing) pendingDraft = input.value;
     else cancelEditing(false);
     editing = msg;
@@ -399,7 +399,8 @@ export function mountChatPane(): void {
     input.dir = 'auto';
     autoGrow();
     const preview = (msg.text ?? '').replace(/\s+/g, ' ').trim();
-    editInfo.textContent = preview ? `Editing: ${preview}` : 'Editing message';
+    const lead = msg.kind === 'text' ? 'Editing' : 'Editing caption';
+    editInfo.textContent = preview ? `${lead}: ${preview}` : lead;
     setEditingUi(true);
     input.focus();
     input.setSelectionRange(input.value.length, input.value.length);
@@ -411,6 +412,7 @@ export function mountChatPane(): void {
     sendBtn.classList.toggle('editing', on);
     setIcon(sendBtn, on ? 'apply' : 'send');
     sendBtn.title = on ? 'Save edit' : 'Send';
+    input.placeholder = on && editing && editing.kind !== 'text' ? 'Caption' : 'Message';
   }
 
   /** Leave edit mode; the stashed normal draft comes back to the composer. */
@@ -509,7 +511,8 @@ export function mountChatPane(): void {
     const me = store.state.session?.user.id;
     const myRole = chat.members.find((m) => m.userId === me)?.role;
     const isAdmin = chat.type === 'group' && myRole === 'admin';
-    const canEdit = mine && msg.kind === 'text' && !msg.deletedAt && !msg.pending;
+    // media messages have no body — editing them edits the caption
+    const canEdit = mine && !msg.deletedAt && !msg.pending;
 
     const menu = document.createElement('div');
     menu.className = 'ctx-menu';
@@ -940,7 +943,9 @@ export function mountChatPane(): void {
   function send(): void {
     const chat = store.activeChat();
     const text = input.value.trim();
-    if (!chat || !text) return;
+    if (!chat) return;
+    // an empty composer sends nothing — except when clearing a media caption
+    if (!text && !(editing && editing.kind !== 'text')) return;
     if (editing) {
       const target = editing;
       const unchanged = text === (target.text ?? '');

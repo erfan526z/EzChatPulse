@@ -194,11 +194,12 @@ export function editMessage(db: Db, actorId: number, chatId: number, msgId: numb
   const row = getChatMessage(db, chatId, msgId);
   if (row.deleted_at) throw new BadRequest('Cannot edit a deleted message');
   if (row.sender_id !== actorId) throw new Forbidden('Only the sender can edit a message');
-  if (row.kind !== 'text') throw new BadRequest('Only text messages can be edited');
+  // a text message edits its body (never empty); a media message edits its
+  // caption, which may be cleared — the bubble then shows just the picture/file
   const clean = text.trim();
-  if (!clean) throw new BadRequest('Message text is empty');
+  if (row.kind === 'text' && !clean) throw new BadRequest('Message text is empty');
   if (clean.length > 4096) throw new BadRequest('Message too long (max 4096 characters)');
-  db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(clean, Date.now(), msgId);
+  db.prepare('UPDATE messages SET text = ?, edited_at = ? WHERE id = ?').run(clean || null, Date.now(), msgId);
   return getMessage(db, msgId)!;
 }
 

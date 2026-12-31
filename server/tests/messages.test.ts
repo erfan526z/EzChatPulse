@@ -445,3 +445,43 @@ test('delete for me: hidden only for the actor, others still see it', async () =
   wsA.close();
   wsB.close();
 });
+
+test('edit: a media message edits its caption, and an empty caption clears it', async () => {
+  const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+  const bob = await registerUser(ctx, 'bob', 'Bob', 'password123');
+  const chatId = await createPrivateChat(alice.token, bob.user.id);
+  const wsA = await wsConnectAuthed(ctx.port, alice.token);
+  const wsB = await wsConnectAuthed(ctx.port, bob.token);
+
+  // a file row Alice owns (the bytes on disk do not matter for an edit)
+  const fileId = Number(
+    ctx.db
+      .prepare('INSERT INTO files (owner_id, name, mime, size, sha256, stored_path, created_at) VALUES (?,?,?,?,?,?,?)')
+      .run(alice.user.id, 'pic.png', 'image/png', 3, 'a'.repeat(64), 'aa/' + 'a'.repeat(64), Date.now()).lastInsertRowid,
+  );
+  wsA.send(JSON.stringify({ t: 'msg.send', cid: chatId, tempId: 'i1', kind: 'image', fileId, text: 'first caption' }));
+  const ack = await waitForMessage(wsA, (m) => m.t === 'msg.ack' && m.tempId === 'i1');
+  assert.equal(ack.msg.text, 'first caption');
+
+  // caption edit reaches both sides and keeps the attachment
+  wsA.send(JSON.stringify({ t: 'msg.edit', cid: chatId, msgId: ack.msg.id, text: 'second caption' }));
+  const ev = await waitForMessage(wsA, (m) => m.t === 'msg.edited' && m.msg.id === ack.msg.id && m.msg.text === 'second caption');
+  const evB = await waitForMessage(wsB, (m) => m.t === 'msg.edited' && m.msg.id === ack.msg.id && m.msg.text === 'second caption');
+  assert.ok(ev.msg.editedAt > 0);
+  assert.equal(evB.msg.kind, 'image');
+  assert.equal(evB.msg.file.id, fileId);
+
+  // clearing the caption is allowed for media (text messages still refuse an empty edit)
+  wsA.send(JSON.stringify({ t: 'msg.edit', cid: chatId, msgId: ack.msg.id, text: '   ' }));
+  const cleared = await waitForMessage(wsA, (m) => m.t === 'msg.edited' && m.msg.id === ack.msg.id && m.msg.text === null);
+  assert.equal(cleared.msg.text, null);
+  assert.equal(cleared.msg.kind, 'image');
+
+  wsA.send(JSON.stringify({ t: 'msg.send', cid: chatId, tempId: 't1', kind: 'text', text: 'plain' }));
+  const ack2 = await waitForMessage(wsA, (m) => m.t === 'msg.ack' && m.tempId === 't1');
+  wsA.send(JSON.stringify({ t: 'msg.edit', cid: chatId, msgId: ack2.msg.id, text: '  ' }));
+  const err = await waitForMessage(wsA, (m) => m.t === 'error');
+  assert.equal(err.code, 'BAD_REQUEST');
+  wsA.close();
+  wsB.close();
+});
