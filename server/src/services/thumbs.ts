@@ -39,6 +39,19 @@ export function thumbMime(): string {
   return THUMB_MIME;
 }
 
+/** Older WebP rows can point to a flattened thumbnail. Check the original
+ * before serving the cached variant. metadata() reads the container headers. */
+export async function hasAnimation(file: StoredFile): Promise<boolean> {
+  if (file.animated || file.mime === 'image/apng') return true;
+  if (!['image/gif', 'image/webp'].includes(file.mime)) return false;
+  try {
+    const meta = await sharp(path.join(config.uploadsDir, file.stored_path)).metadata();
+    return (meta.pages ?? 1) > 1;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Return the cached thumbnail for a file, generating it on first use.
  *

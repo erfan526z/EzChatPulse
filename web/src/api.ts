@@ -38,6 +38,11 @@ export interface CaptchaChallenge {
 // <img>/<a> can't send Authorization headers, so files are fetched with
 // the token and exposed as object URLs (cached per file URL).
 const blobCache = new Map<string, string>();
+const animated = new Set<string>();
+
+export function isAnimatedBlob(blobUrl: string): boolean {
+  return animated.has(blobUrl);
+}
 /** fetches already running, so N renders of one image cost one request */
 const blobInFlight = new Map<string, Promise<string>>();
 
@@ -45,6 +50,7 @@ export function forgetFile(id: number): void {
   for (const [url, blob] of blobCache) {
     if (url.split('?')[0] !== `/api/files/${id}`) continue;
     URL.revokeObjectURL(blob);
+    animated.delete(blob);
     blobCache.delete(url);
   }
 }
@@ -52,7 +58,7 @@ export function forgetFile(id: number): void {
 /** With cache=false the caller owns the object URL and must revoke it on close. */
 export async function authedFileUrl(url: string, cache = true): Promise<string> {
   if (!cache) {
-    const res = await fetch(url, { cache: 'no-store', headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(url, { headers: { authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
     return URL.createObjectURL(await res.blob());
   }
@@ -66,6 +72,7 @@ export async function authedFileUrl(url: string, cache = true): Promise<string> 
     const res = await fetch(url, { headers: { authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
     const objUrl = URL.createObjectURL(await res.blob());
+    if (res.headers.get('x-animated-image') === '1') animated.add(objUrl);
     blobCache.set(url, objUrl);
     return objUrl;
   })().finally(() => blobInFlight.delete(url));

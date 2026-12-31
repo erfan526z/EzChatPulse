@@ -205,6 +205,28 @@ test('animated GIF is served as-is (no still thumbnail)', async () => {
   }
 });
 
+test('multi-frame WebP and GIF keep their bytes and identify themselves to the animation control', async () => {
+  const tmp = withTempUploads();
+  const ctx = await createTestContext();
+  try {
+    const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+    const frames = Buffer.concat([Buffer.alloc(32 * 24 * 3, 0), Buffer.alloc(32 * 24 * 3, 255)]);
+    for (const format of ['webp', 'gif'] as const) {
+      const bytes = await sharp(frames, { raw: { width: 32, height: 48, channels: 3, pageHeight: 24 } })
+        .toFormat(format, { delay: [200, 200], loop: 0 }).toBuffer();
+      const { body } = await upload(ctx, alice.token, `motion.${format}`, `image/${format}`, bytes);
+      const res = await fetch(`http://127.0.0.1:${ctx.port}${body.file.url}?thumb=1`, {
+        headers: { authorization: `Bearer ${alice.token}` },
+      });
+      assert.equal(res.headers.get('x-animated-image'), '1');
+      assert.deepEqual(Buffer.from(await res.arrayBuffer()), bytes);
+    }
+  } finally {
+    await ctx.close();
+    tmp.restore();
+  }
+});
+
 test('thumbnail keeps the aspect ratio of the original', async () => {
   const tmp = withTempUploads();
   const ctx = await createTestContext();

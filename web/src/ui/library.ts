@@ -4,6 +4,7 @@ import type { FileDTO } from '../types';
 import { pushBackLayer } from './back-stack';
 import { formatBytes } from './format';
 import { icon, setIconLabel } from './icons';
+import { setImagePreview } from './media';
 import { confirmDialog, toast } from './toast';
 import './library.css';
 
@@ -88,7 +89,7 @@ export function openLibrary(): void {
       if (!entry.isIntersecting) continue;
       const img = entry.target as HTMLImageElement;
       thumbs.unobserve(img);
-      void authedFileUrl(img.dataset.url!).then(url => { img.src = url; }).catch(() => img.replaceWith(icon('attach')));
+      void authedFileUrl(img.dataset.url!).then(url => setImagePreview(img, url)).catch(() => img.replaceWith(icon('attach')));
     }
   }, { root: scroller });
 

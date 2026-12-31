@@ -11,6 +11,7 @@ import { store } from '../store';
 import { pushBackLayer } from './back-stack';
 import { openLibrary } from './library';
 import { toast } from './toast';
+import { autoplayControl } from './media';
 import { avatarEl } from './format';
 import { ACCENT_PRESETS, applyAccent, applyTheme, currentTheme, accentPreset, type Theme } from './theme';
 
@@ -500,7 +501,8 @@ export function openSettings(): void {
   }
   accentRow.append(accentText, swatches);
 
-  appearanceSection.append(groupTitle('Appearance'), card(themeRow, accentRow), accentNote);
+  const motion = row('Autoplay animated media', 'Follows reduced motion on this device', autoplayControl(toggle));
+  appearanceSection.append(groupTitle('Appearance'), card(themeRow, accentRow, motion), accentNote);
 
   // ── Account ───────────────────────────────────────────────────────────
   const accountSection = el('section');
