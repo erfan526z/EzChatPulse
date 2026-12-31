@@ -1,6 +1,6 @@
 # EzChatPulse pull requests
 
-The five linked files are PR bodies. The table gives the title, source branch and review base for each. The two dependent changes are B after A and D after C. E stands alone. All five branches start from `57303c4` directly or through their parent.
+Each linked file is a PR body. The table gives the title, source branch and review base. B follows A and D follows C. E stands alone. The first five branches start from `57303c4` directly or through their parent.
 
 | PR title | Source | Base | Body |
 | --- | --- | --- | --- |
@@ -9,12 +9,17 @@ The five linked files are PR bodies. The table gives the title, source branch an
 | Add Radio with chat queues, Media Session and paused resume | `feature/radio` | `main` | [C](C-radio.md) |
 | Play video in the lightbox and respect animated media preferences | `feature/video-animation` | `feature/radio` | [D](D-video-animation.md) |
 | Catch up the open conversation by message cursor on reconnect | `feature/reconnect-cursor` | `main` | [E](E-reconnect.md) |
+| Add opt-in Web Push and verified email digests (v18) | `feature/offline-notifications-v18` | `integration/players-and-cloud` | [#5](05-offline-notifications.md) |
 
-`integration/players-and-cloud` contains the complete working tree and the resolutions for shared files. It keeps the common message columns for history and cursor reads, a single caption per bubble, one expiry notification for each event, and authenticated blob cleanup for both storage and media. It also applies the motion preference to My cloud previews.
+`integration/players-and-cloud` combines A–E and resolves the shared files. It keeps the common message columns for history and cursor reads, a single caption per bubble, one expiry notification for each event, and authenticated blob cleanup for both storage and media. It also applies the motion preference to My cloud previews.
+
+Review #5 against the integration branch so the diff starts after v17. Retarget it to `main` once the combined work lands. Applying v18 first would cause the migration runner to skip v17.
 
 ## Test environment
 
 On the integration branch, `npm test` passed 180/180 server tests, `npm run ui:check` passed 166/166 browser checks, and `npm run build` passed. Vite still reports the two pre-existing dynamic import warnings for `toast.ts` and `settings.ts`.
+
+On #5 the same checks passed with 200 server tests and 182 browser checks.
 
 The original checkout passed 167 server tests and 119 browser checks. The browser runs used full Chromium, isolated demo accounts and local media. The existing delayed-thumbnail check needs a scrollable Jack conversation with images. The registration checks use a demo database with email confirmation required and the demo accounts already verified.
 

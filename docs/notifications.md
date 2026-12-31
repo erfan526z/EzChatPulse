@@ -59,13 +59,15 @@ does not cache pages, tokens, files or messages.
    key. HTTPS destinations are restricted to recognized Google, Mozilla, Apple
    and Windows push providers; redirects are refused. Per-account limits are
    ten devices and 30 settings writes per minute. A 404 or 410 removes the device.
-   Transient failures retry after one and five minutes.
+   Transient failures retry after one and five minutes. Each message has its own
+   retry schedule, so a new message cannot exhaust an older one's retries.
 3. Acceptance by **any** push provider suppresses email for those messages.
    This is a provider receipt, not proof someone saw the alert. With no accepted
    push, eligible unread messages can enter a single account digest. Every minute
    the server checks that the account is offline, the mailbox is still verified,
    and at least one full interval has elapsed since the first pending message,
-   the most recent recorded presence and the previous digest. Failed mail retries
+   the last disconnect (including pending presence writes) and the previous digest.
+   A successful email clears just the messages counted in it. Failed mail retries
    after 15 minutes. Unsent references expire after 30 days. A process crash
    between provider acceptance and the database update can repeat an alert.
 

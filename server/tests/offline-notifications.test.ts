@@ -4,6 +4,7 @@ import { createECDH, createPublicKey, randomBytes, verify } from 'node:crypto';
 import { config } from '../src/config.js';
 import { signSession } from '../src/auth.js';
 import { runMigrations } from '../src/db.js';
+import { flushAll, scheduleLastSeen } from '../src/presence.js';
 import { createGroup, findOrCreatePrivate, removeMember } from '../src/services/chats.js';
 import { deleteMessageForEveryone, deleteMessageForMe, markRead, sendMessage } from '../src/services/messages.js';
 import { setMailTransport, type MailMessage } from '../src/services/mailer.js';
@@ -74,6 +75,13 @@ test('disabled transports leave chat working; an existing digest can always be d
   assert.equal((await request('/push', 'PUT', push())).status, 503);
   assert.equal((await request('/digest', 'PUT', { digest: 'daily' })).status, 503);
   assert.equal((await request('/digest', 'PUT', { digest: 'off' })).status, 200);
+  send();
+  assert.equal(queued(), 0);
+});
+
+test('a configured push transport cannot queue new digests while email is disabled', () => {
+  setDigest(ctx.db, 2, 'hourly');
+  setMailTransport(null);
   send();
   assert.equal(queued(), 0);
 });
@@ -188,6 +196,60 @@ test('transient failures retry with backoff; overlapping ticks and new sends pre
   });
   assert.equal(calls, 1);
   assert.equal(queued(), 1);
+});
+
+test('fresh pushes neither bypass backoff nor inherit an exhausted retry budget', async () => {
+  await enable();
+  const first = send();
+  const now = Date.now();
+  const counts: number[] = [];
+  const fail = async (_: unknown, notice: { count: number }) => { counts.push(notice.count); return 503; };
+  await runPushBatch(ctx.db, now, fail);
+  send();
+  await runPushBatch(ctx.db, now + 10_000, async (_, notice) => {
+    counts.push(notice.count);
+    return 201;
+  });
+  assert.deepEqual(ctx.db.prepare('SELECT message_id, attempts FROM notification_queue').all(),
+    [{ message_id: first, attempts: 1 }]);
+  await runPushBatch(ctx.db, now + 60_000, fail);
+  const fresh = send();
+  await runPushBatch(ctx.db, now + 360_000, fail);
+  assert.deepEqual(counts, [1, 1, 1, 2]);
+  assert.deepEqual(ctx.db.prepare('SELECT message_id, attempts, push_at FROM notification_queue').all(),
+    [{ message_id: fresh, attempts: 1, push_at: now + 420_000 }]);
+});
+
+test('a push that falls back during an unrelated digest keeps its own queue entry', async () => {
+  setDigest(ctx.db, 2, 'hourly');
+  const sub = await enable();
+  const pending = send();
+  await request('/push', 'DELETE', sub);
+  send();
+  const now = Date.now() + 2 * hour;
+  setMailTransport(async m => {
+    mail.push(m);
+    await runPushBatch(ctx.db, now, async () => 410);
+    return { sent: true };
+  });
+  await runDigestBatch(ctx.db, now);
+  assert.match(mail[0]!.subject, /1 unread message /);
+  assert.deepEqual(ctx.db.prepare('SELECT message_id FROM notification_queue').all(), [{ message_id: pending }]);
+  await runDigestBatch(ctx.db, now + hour);
+  assert.equal(mail.length, 2);
+  assert.equal(queued(), 0);
+});
+
+test('a digest waits through the presence debounce when an account just disconnected', async () => {
+  setDigest(ctx.db, 2, 'hourly');
+  send();
+  ctx.db.prepare('UPDATE notification_queue SET created_at = ?').run(Date.now() - 2 * hour);
+  scheduleLastSeen(2);
+  await runDigestBatch(ctx.db);
+  assert.equal(mail.length, 0);
+  flushAll();
+  await runDigestBatch(ctx.db, Date.now() + hour);
+  assert.equal(mail.length, 1);
 });
 
 test('expired, revoked and rotated push credentials cannot deliver', async () => {

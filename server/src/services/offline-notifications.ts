@@ -1,5 +1,6 @@
 import { config } from '../config.js';
 import type { Db } from '../db.js';
+import { pendingLastSeenAt } from '../presence.js';
 import { isOnline } from '../ws/hub.js';
 import { mailConfigured, sendMail } from './mailer.js';
 import { sendWebPush, type PushDevice, type PushTransport } from './web-push.js';
@@ -10,7 +11,8 @@ const DAY = 24 * HOUR;
 
 /** Called inside the message transaction, after assertMember. No network I/O on the send path. */
 export function queueOffline(db: Db, chatId: number, senderId: number, messageId: number, now: number): void {
-  if (!config.vapid && !mailConfigured()) return;
+  const mail = mailConfigured();
+  if (!config.vapid && !mail) return;
   const targets = db.prepare(`SELECT c.user_id, d.user_id IS NOT NULL AS digest,
       EXISTS (SELECT 1 FROM push_subscriptions p WHERE p.user_id = c.user_id
         AND p.expires_at > ? AND p.app_key = ? AND p.token_version = u.token_version) AS push
@@ -21,8 +23,9 @@ export function queueOffline(db: Db, chatId: number, senderId: number, messageId
   const insert = db.prepare(`INSERT INTO notification_queue
     (user_id, chat_id, message_id, created_at, push_at, digest) VALUES (?, ?, ?, ?, ?, ?)`);
   for (const target of targets) {
-    if ((!target.push && !target.digest) || isOnline(target.user_id)) continue;
-    insert.run(target.user_id, chatId, messageId, now, target.push ? now : null, target.digest);
+    const digest = mail ? target.digest : 0;
+    if ((!target.push && !digest) || isOnline(target.user_id)) continue;
+    insert.run(target.user_id, chatId, messageId, now, target.push ? now : null, digest);
   }
 }
 
@@ -36,18 +39,18 @@ const STILL_UNREAD = `
   AND NOT EXISTS (SELECT 1 FROM message_hidden h WHERE h.user_id = q.user_id AND h.message_id = q.message_id)`;
 
 interface Pair { user_id: number; chat_id: number }
-interface Summary { count: number; last: number }
+interface Summary { count: number; ids: string; email: string }
 
 async function deliverPush(db: Db, pair: Pair, now: number, send: PushTransport): Promise<void> {
   const { user_id: userId, chat_id: chatId } = pair;
   const vapid = config.vapid;
-  const batch = db.prepare(`SELECT MAX(message_id) AS last, MAX(attempts) AS attempts FROM notification_queue
-    WHERE user_id = ? AND chat_id = ? AND push_at IS NOT NULL`)
-    .get(userId, chatId) as { last: number | null; attempts: number };
+  const batch = db.prepare(`SELECT MAX(message_id) AS last FROM notification_queue
+    WHERE user_id = ? AND chat_id = ? AND push_at <= ?`)
+    .get(userId, chatId, now) as { last: number | null };
   if (batch.last == null) return;
   // Watermark all updates: a new message can arrive while a provider is responding.
-  const where = 'user_id = ? AND chat_id = ? AND message_id <= ? AND push_at IS NOT NULL';
-  const args = [userId, chatId, batch.last];
+  const where = 'user_id = ? AND chat_id = ? AND message_id <= ? AND push_at <= ?';
+  const args = [userId, chatId, batch.last, now];
   const devices = db.prepare(`SELECT p.id, p.endpoint, p.auth, p.p256dh FROM push_subscriptions p
     JOIN users u ON p.user_id = u.id AND p.token_version = u.token_version
     WHERE p.user_id = ? AND p.app_key = ? AND p.expires_at > ?`)
@@ -73,9 +76,15 @@ async function deliverPush(db: Db, pair: Pair, now: number, send: PushTransport)
   }
   if (accepted) {
     db.prepare(`DELETE FROM notification_queue WHERE ${where}`).run(...args);
-  } else if (transient && batch.attempts < 2 && !isOnline(userId)) {
-    db.prepare(`UPDATE notification_queue SET attempts = attempts + 1, push_at = ? WHERE ${where}`)
-      .run(now + (batch.attempts ? 5 : 1) * MINUTE, ...args);
+  } else if (transient && !isOnline(userId)) {
+    // A new message must neither wake a deferred retry early nor inherit the
+    // previous message's exhausted retry budget when both become due together.
+    db.transaction(() => {
+      db.prepare(`DELETE FROM notification_queue WHERE ${where} AND attempts >= 2 AND digest = 0`).run(...args);
+      db.prepare(`UPDATE notification_queue SET attempts = attempts + 1,
+        push_at = CASE attempts WHEN 0 THEN ? WHEN 1 THEN ? ELSE NULL END WHERE ${where}`)
+        .run(now + MINUTE, now + 5 * MINUTE, ...args);
+    })();
   } else {
     db.transaction(() => {
       db.prepare(`DELETE FROM notification_queue WHERE ${where} AND digest = 0`).run(...args);
@@ -131,17 +140,17 @@ export async function runDigestBatch(db: Db, now = Date.now()): Promise<void> {
     if (!mailConfigured()) return;
     const accounts = db.prepare(`SELECT DISTINCT user_id FROM notification_queue
       WHERE digest = 1 AND push_at IS NULL`).all() as { user_id: number }[];
-    const due = db.prepare(`SELECT u.email, COUNT(*) AS count, MAX(q.message_id) AS last
+    const due = db.prepare(`SELECT u.email, COUNT(*) AS count, json_group_array(q.message_id) AS ids
       FROM notification_queue q JOIN notification_digests d ON d.user_id = q.user_id
       JOIN users u ON u.id = q.user_id
       WHERE q.user_id = ? AND q.digest = 1 AND q.push_at IS NULL AND d.retry_at <= ?
         AND u.email_verified = 1 AND u.email IS NOT NULL AND ${STILL_UNREAD}
       GROUP BY q.user_id
-      HAVING MAX(MIN(q.created_at), d.last_sent_at, COALESCE(u.last_seen_at, 0))
+      HAVING MAX(MIN(q.created_at), d.last_sent_at, COALESCE(u.last_seen_at, 0), ?)
         + CASE d.cadence WHEN 'hourly' THEN ? ELSE ? END <= ?`);
     for (const { user_id: userId } of accounts) {
       if (isOnline(userId)) continue;
-      const batch = due.get(userId, now, HOUR, DAY, now) as (Summary & { email: string }) | undefined;
+      const batch = due.get(userId, now, pendingLastSeenAt(userId), HOUR, DAY, now) as Summary | undefined;
       if (!batch) continue;
       let sent = false;
       try { sent = (await sendMail(digestMessage(batch.email, batch.count))).sent; } catch { /* retry below */ }
@@ -150,8 +159,10 @@ export async function runDigestBatch(db: Db, now = Date.now()): Promise<void> {
         continue;
       }
       db.transaction(() => {
-        db.prepare(`DELETE FROM notification_queue WHERE user_id = ? AND message_id <= ?
-          AND digest = 1 AND push_at IS NULL`).run(userId, batch.last);
+        // An older push can fail while this mail is in flight. Its fallback
+        // was not counted in the email, so acknowledge only the selected IDs.
+        db.prepare(`DELETE FROM notification_queue WHERE user_id = ?
+          AND message_id IN (SELECT value FROM json_each(?))`).run(userId, batch.ids);
         db.prepare('UPDATE notification_digests SET last_sent_at = ?, retry_at = 0 WHERE user_id = ?').run(now, userId);
       })();
     }

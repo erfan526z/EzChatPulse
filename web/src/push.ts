@@ -81,13 +81,18 @@ export async function enablePush(
 /** Reuse an opted-in subscription only for its original account and signing key.
  * A changed provider or a lost subscription requires a new gesture. */
 export async function syncPush(userId: number, enabled: boolean): Promise<void> {
+  const token = getToken();
   const state = await binding();
-  if (!state) return;
+  if (!state || !token || getToken() !== token) return;
   if (!enabled || state.userId !== userId) return disablePush();
   const reg = await navigator.serviceWorker?.getRegistration();
   const sub = await reg?.pushManager?.getSubscription();
+  if (getToken() !== token) return;
   if (!sub || sub.toJSON().keys?.p256dh !== state.device) return disablePush();
   const settings = await api.notifications();
+  // A slow settings request must not re-enroll a device after the user
+  // switches accounts, signs out, or turns off background push.
+  if ((await binding())?.device !== state.device || getToken() !== token) return;
   if (settings.pushPublicKey !== state.appKey) return disablePush();
   await api.subscribePush(sub);
 }

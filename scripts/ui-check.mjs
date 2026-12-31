@@ -450,6 +450,29 @@ const openChat = async (page, name) => {
   await master.click();
   await push.click();
   await page.waitForSelector('#set-push.on:enabled');
+  const beforeSync = changes.length;
+  await page.evaluate(async () => {
+    const { api } = await import('/src/api.ts');
+    const { store } = await import('/src/store.ts');
+    const { disablePush, syncPush } = await import('/src/push.ts');
+    const original = api.notifications;
+    api.notifications = async () => {
+      const current = await original();
+      await disablePush();
+      return current;
+    };
+    try { await syncPush(store.state.session.user.id, true); }
+    finally { api.notifications = original; }
+  });
+  check('turning off push during a settings refresh cannot re-register a browser',
+    changes.length === beforeSync + 1 && changes.at(-1)?.[0] === 'DELETE' &&
+    !(await page.evaluate(() => caches.has('chatpulse-push-v1'))));
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
   await page.evaluate(async () => {
     const { syncPush } = await import('/src/push.ts');
     await syncPush(-1, true);

@@ -2,7 +2,12 @@ import { getDb } from './db.js';
 import { isOnline, broadcastPayloadToChat } from './ws/hub.js';
 
 const DEBOUNCE_MS = 15_000;
-const pendingFlush = new Map<number, ReturnType<typeof setTimeout>>();
+const pendingFlush = new Map<number, { timer: ReturnType<typeof setTimeout>; at: number }>();
+
+/** Digests must respect a disconnect even before its debounced database write. */
+export function pendingLastSeenAt(userId: number): number {
+  return pendingFlush.get(userId)?.at ?? 0;
+}
 
 function chatIdsFor(userId: number): number[] {
   const rows = getDb()
@@ -24,6 +29,7 @@ export function announceOffline(userId: number): void {
 }
 
 function flushLastSeen(userId: number): void {
+  clearTimeout(pendingFlush.get(userId)?.timer);
   const db = getDb();
   db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(Date.now(), userId);
   pendingFlush.delete(userId);
@@ -35,9 +41,8 @@ function flushLastSeen(userId: number): void {
  */
 export function scheduleLastSeen(userId: number): void {
   if (isOnline(userId)) return; // still connected on another device
-  const existing = pendingFlush.get(userId);
-  if (existing) clearTimeout(existing);
-  pendingFlush.set(userId, setTimeout(() => flushLastSeen(userId), DEBOUNCE_MS));
+  clearTimeout(pendingFlush.get(userId)?.timer);
+  pendingFlush.set(userId, { at: Date.now(), timer: setTimeout(() => flushLastSeen(userId), DEBOUNCE_MS) });
 }
 
 /** Force-flush all pending last_seen writes (e.g. on SIGTERM). */

@@ -231,9 +231,10 @@ web/ (Vite SPA, vanilla TS) ── REST (auth/history/upload) ──┐
 server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload serialized once)
                      ├─ ws/handler.ts    auth handshake, msg.* dispatch, verification gate
                      ├─ services/        messages, chats, files, thumbs, avatar, search,
-                     │                   captcha, verification, password-reset, mailer, backup
+                     │                   captcha, verification, password-reset, mailer, backup,
+                     │                   offline-notifications, web-push
                      ├─ presence.ts      online registry, debounced last_seen
-                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v17)
+                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v18)
                                            │
                                      data/chatpulse.db + data/uploads/ + data/backups/
 ```
