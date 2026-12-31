@@ -181,13 +181,13 @@ singleton with a queue of file ids.
 
 **Acceptance checklist**
 
-- [ ] playing an audio message shows the bar; switching chat keeps the bar and
+- [x] playing an audio message shows the bar; switching chat keeps the bar and
       playback (ui:check: bar exists, `<audio>` exists and is playing)
-- [ ] `ended` advances the queue; next/prev work; close stops and hides the bar
-- [ ] state survives a reload (queue + position restored, paused)
-- [ ] space toggles play/pause when the bar has focus
-- [ ] composer is not covered at 390 × 844; no JS errors
-- [ ] server: only if you add Range (then a 206 test)
+- [x] `ended` advances the queue; next/prev work; close stops and hides the bar
+- [x] state survives a reload (queue + position restored, paused)
+- [x] space toggles play/pause when the bar has focus
+- [x] composer is not covered at 390 × 844; no JS errors
+- [x] server: only if you add Range (then a 206 test) — authenticated blobs, no Range
 
 **Non-goals**: server-side playlists, cross-device resume, podcasts, video.
 

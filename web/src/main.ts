@@ -7,6 +7,7 @@ import { closeActiveChat, refreshChats, openChat } from './actions';
 import { mountLogin } from './ui/login';
 import { mountSidebar } from './ui/sidebar';
 import { mountChatPane } from './ui/chat';
+import { radio } from './ui/player';
 import { applyAccent, initTheme } from './ui/theme';
 import { mountIcons } from './ui/icons';
 import { initNotifications, closeForActiveChat, ensureNotifications } from './ui/notifications';
@@ -31,6 +32,7 @@ function showMain(): void {
 
 async function enterApp(): Promise<void> {
   showMain();
+  radio.mount(mainView, store.state.session!.user.id);
   socket.connect();
   initNotifications();
   try {

@@ -5,6 +5,7 @@ import { closeActiveChat, loadMore } from '../actions';
 import { avatarEl, formatClock, formatLastSeen, formatBytes, isImageMime } from './format';
 import { openProfile } from './profile';
 import { openChatInfo } from './chat-info';
+import { playAudioMessage } from './player';
 import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
@@ -130,7 +131,11 @@ export function mountChatPane(): void {
     } else if (msg.file) {
       const row = document.createElement('div');
       row.className = 'file-row';
-      row.innerHTML = `<span class="file-icon">📎</span>`;
+      if (msg.file.mime.startsWith('audio/')) {
+        row.append(playAudioMessage(msg, msg.senderName || store.activeChat()?.members.find(m => m.userId === msg.senderId)?.displayName || 'Radio'));
+      } else {
+        row.append(icon('attach'));
+      }
       const meta = document.createElement('div');
       meta.className = 'file-meta';
       const fname = document.createElement('div');
@@ -294,7 +299,7 @@ export function mountChatPane(): void {
       if (dt > 400 || Math.hypot(t.clientX - tStartX, t.clientY - tStartY) > 10) return;
       const target = e.target as HTMLElement;
       // don't hijack taps on images (lightbox) or download links
-      if (target.closest('.msg-content img, .file-dl, a, .ctx-menu')) return;
+      if (target.closest('.msg-content img, .file-dl, button, a, .ctx-menu')) return;
       e.preventDefault();
       const rect = row.getBoundingClientRect();
       openMessageMenu(chat, msg, row, rect.left + rect.width / 2, rect.top);
