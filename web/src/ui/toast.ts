@@ -46,7 +46,7 @@ export function toast(message: string, kind: 'error' | 'info' = 'info', action?:
   hideTimer = setTimeout(dismiss, action ? 12000 : 3200);
 }
 
-export function openModal(content: HTMLElement): () => void {
+export function openModal(content: HTMLElement, opts: { onClose?: () => void } = {}): () => void {
   const root = document.querySelector('#modal-root');
   if (!root) return () => {};
   const overlay = document.createElement('div');
@@ -58,12 +58,18 @@ export function openModal(content: HTMLElement): () => void {
   root.appendChild(overlay);
   requestAnimationFrame(() => overlay.classList.add('show'));
 
+  let closed = false;
   const drop = pushBackLayer(() => close());
   const close = () => {
+    if (closed) return;
+    closed = true;
     drop();
     document.removeEventListener('keydown', onKey);
     overlay.classList.remove('show');
     setTimeout(() => overlay.remove(), 200);
+    // lets a caller that awaits the dialog resolve when it was dismissed any
+    // other way (Escape, overlay click, back button)
+    opts.onClose?.();
   };
   overlay.addEventListener('click', (e) => {
     if (e.target === overlay) close();

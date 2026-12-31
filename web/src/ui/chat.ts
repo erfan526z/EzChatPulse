@@ -1018,9 +1018,96 @@ export function mountChatPane(): void {
     void attachFile(file);
   });
 
+  /**
+   * Ask for a caption before the upload starts. Resolves with the trimmed text
+   * ('' is fine), or null when the dialog was cancelled — Escape, the overlay
+   * and the Cancel button all mean "don't send". Enter sends, Shift+Enter breaks
+   * the line, like the composer.
+   */
+  function askFileCaption(file: File): Promise<string | null> {
+    return new Promise((resolve) => {
+      const image = isImageMime(file.type);
+      const root = document.createElement('div');
+      root.className = 'send-file-modal';
+      const title = document.createElement('h2');
+      title.className = 'send-file-title';
+      title.textContent = image ? 'Send image' : 'Send file';
+
+      const preview = document.createElement('div');
+      preview.className = 'send-file-preview';
+      let objectUrl: string | null = null;
+      if (image) {
+        const img = document.createElement('img');
+        objectUrl = URL.createObjectURL(file);
+        img.src = objectUrl;
+        img.alt = file.name;
+        preview.appendChild(img);
+      } else {
+        const iconWrap = document.createElement('span');
+        iconWrap.className = 'file-icon';
+        setIcon(iconWrap, 'attach');
+        preview.appendChild(iconWrap);
+      }
+      const meta = document.createElement('div');
+      meta.className = 'file-meta';
+      const fname = document.createElement('div');
+      fname.className = 'file-name';
+      fname.textContent = file.name;
+      const fsize = document.createElement('div');
+      fsize.className = 'file-size';
+      fsize.textContent = formatBytes(file.size);
+      meta.append(fname, fsize);
+      preview.appendChild(meta);
+
+      const caption = document.createElement('textarea');
+      caption.className = 'send-file-caption';
+      caption.placeholder = 'Add a caption';
+      caption.rows = 2;
+      caption.maxLength = 4096;
+      caption.setAttribute('aria-label', 'Caption');
+
+      const actions = document.createElement('div');
+      actions.className = 'confirm-actions';
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'confirm-cancel';
+      cancelBtn.textContent = 'Cancel';
+      const sendBtn = document.createElement('button');
+      sendBtn.type = 'button';
+      sendBtn.className = 'confirm-send';
+      sendBtn.textContent = 'Send';
+      actions.append(cancelBtn, sendBtn);
+
+      root.append(title, preview, caption, actions);
+
+      let settled = false;
+      let close: () => void = () => {};
+      const finish = (value: string | null): void => {
+        if (settled) return;
+        settled = true;
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+        close();
+        resolve(value);
+      };
+      // the callback covers Escape / overlay / back-button dismissal
+      close = openModal(root, { onClose: () => finish(null) });
+      cancelBtn.addEventListener('click', () => finish(null));
+      sendBtn.addEventListener('click', () => finish(caption.value.trim()));
+      caption.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault();
+          finish(caption.value.trim());
+        }
+      });
+      setTimeout(() => caption.focus(), 30);
+    });
+  }
+
   async function attachFile(file: File): Promise<void> {
     const chat = store.activeChat();
     if (!chat || editing) return;
+    const caption = await askFileCaption(file);
+    if (caption === null) return;
     progressWrap.classList.remove('hidden');
     try {
       const { file: meta } = await api.upload(file, (pct) => {
@@ -1033,14 +1120,14 @@ export function mountChatPane(): void {
         chatId: chat.id,
         senderId: store.state.session?.user.id ?? 0,
         kind,
-        text: '',
+        text: caption,
         file: meta,
         replyTo: null,
         createdAt: Date.now(),
         tempId,
         pending: true,
       });
-      socket.send({ t: 'msg.send', cid: chat.id, tempId, kind, fileId: meta.id });
+      socket.send({ t: 'msg.send', cid: chat.id, tempId, kind, fileId: meta.id, text: caption });
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Upload failed', 'error');
     } finally {

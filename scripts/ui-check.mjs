@@ -533,7 +533,8 @@ const openChat = async (page, name) => {
     afterEsc.input === '' && afterEsc.barHidden && afterEsc.title === 'Send' && afterEsc.ring === 0 && afterEsc.chatOpen,
     JSON.stringify(afterEsc));
 
-  // drag & drop: file over the conversation shows the target, drop sends it
+  // drag & drop: file over the conversation shows the target, drop asks for a
+  // caption, Send sends file + caption
   const drag = await page.evaluate(async () => {
     const pane = document.querySelector('#chat-pane');
     const dt = new DataTransfer();
@@ -541,14 +542,55 @@ const openChat = async (page, name) => {
     pane.dispatchEvent(new DragEvent('dragenter', { bubbles: true, cancelable: true, dataTransfer: dt }));
     const overlayShown = !document.querySelector('.drop-overlay')?.classList.contains('hidden');
     pane.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
-    await new Promise((r) => setTimeout(r, 1800));
+    await new Promise((r) => setTimeout(r, 500));
+    const dialog = Boolean(document.querySelector('.send-file-modal .send-file-caption'));
+    const caption = document.querySelector('.send-file-caption');
+    if (caption) caption.value = 'dropped caption';
+    document.querySelector('.confirm-send')?.click();
+    await new Promise((r) => setTimeout(r, 2000));
     return {
       overlayShown,
       overlayHiddenAfter: document.querySelector('.drop-overlay')?.classList.contains('hidden'),
+      dialog,
       sent: document.querySelector('#messages')?.textContent.includes('dropped-note.txt') ?? false,
+      captioned: document.querySelector('#messages')?.textContent.includes('dropped caption') ?? false,
     };
   });
-  check('dropping a file on the conversation sends it', drag.overlayShown && drag.overlayHiddenAfter && drag.sent, JSON.stringify(drag));
+  check('dropping a file asks for a caption, then sends both', drag.overlayShown && drag.overlayHiddenAfter && drag.dialog && drag.sent && drag.captioned, JSON.stringify(drag));
+
+  // attach picker: caption dialog, Enter sends, Escape cancels without sending
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  await page.setInputFiles('#file-input', { name: 'picker-caption.png', mimeType: 'image/png', buffer: png });
+  await page.waitForSelector('.send-file-caption', { timeout: 4000 });
+  const picker = await page.evaluate(() => ({
+    title: document.querySelector('.send-file-title')?.textContent,
+    previewImg: Boolean(document.querySelector('.send-file-preview img')),
+    name: document.querySelector('.send-file-preview .file-name')?.textContent,
+  }));
+  // the dev dataset is persistent: count rows with this caption before sending
+  const capBefore = await page.locator('.msg-row').filter({ hasText: 'picker caption text' }).count();
+  await page.fill('.send-file-caption', 'picker caption text');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1800);
+  const sentWithCaption = await page.locator('.msg-row').filter({ hasText: 'picker caption text' }).count();
+  check('picking a file asks for a caption, Enter sends it with the caption',
+    picker.title === 'Send image' && picker.previewImg && picker.name === 'picker-caption.png' && sentWithCaption === capBefore + 1,
+    JSON.stringify({ picker, capBefore, sentWithCaption }));
+
+  const rowsBeforeCancel = await page.locator('#messages .msg-row').count();
+  await page.setInputFiles('#file-input', { name: 'picker-cancel.png', mimeType: 'image/png', buffer: png });
+  await page.waitForSelector('.send-file-caption', { timeout: 4000 });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  const afterCancel = await page.evaluate(() => ({
+    dialog: Boolean(document.querySelector('.send-file-modal')),
+    hasCancelName: document.querySelector('#messages')?.textContent.includes('picker-cancel.png') ?? false,
+  }));
+  const rowsAfterCancel = await page.locator('#messages .msg-row').count();
+  check('Escape dismisses the send dialog without sending anything',
+    !afterCancel.dialog && !afterCancel.hasCancelName && rowsAfterCancel === rowsBeforeCancel,
+    JSON.stringify({ ...afterCancel, rowsBeforeCancel, rowsAfterCancel }));
+
 
   // circle rows: group (admin) and person — leave Jack first (private header opens a profile)
   await page.keyboard.press('Escape');
