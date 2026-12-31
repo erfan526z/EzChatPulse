@@ -2406,6 +2406,11 @@ button {
   font-weight: var(--fw-semibold);
   background-color: var(--accent);
   background-image: var(--accent-image);
+  /* a background image is positioned in the padding box by default but clipped
+     to the border box, so the gradient was tiled into the transparent 1px
+     border ring — a band of the opposite gradient end along the edge (obvious
+     with the cyan -> indigo Ocean preset). Span the whole box instead. */
+  background-origin: border-box;
 }
 
 .set-swatches {
