@@ -227,7 +227,7 @@ server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload 
                      ├─ services/        messages, chats, files, thumbs, avatar, search,
                      │                   captcha, verification, password-reset, mailer, backup
                      ├─ presence.ts      online registry, debounced last_seen
-                      └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v17)
+                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v17)
                                            │
                                      data/chatpulse.db + data/uploads/ + data/backups/
 ```

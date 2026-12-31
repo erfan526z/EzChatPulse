@@ -1,4 +1,4 @@
-import { api, authedFileUrl } from '../api';
+import { api, authedFileUrl, forgetFile } from '../api';
 import { store } from '../store';
 import type { FileDTO } from '../types';
 import { pushBackLayer } from './back-stack';
@@ -93,11 +93,24 @@ export function openLibrary(): void {
   }, { root: scroller });
 
   let generation = 0;
+  let scheduled: number | undefined;
+  // Pool eviction can expire many rows at once while this screen is open.
+  function onChange(event: Event): void {
+    const id = (event as CustomEvent<number>).detail;
+    if (!list.querySelector(`[data-file-id="${id}"]`)) return;
+    window.clearTimeout(scheduled);
+    scheduled = window.setTimeout(() => void refresh().catch(report), 100);
+  }
+  window.addEventListener('chatpulse:file-expired', onChange);
+  window.addEventListener('chatpulse:file-kept', onChange);
   const drop = pushBackLayer(close);
   function close(): void {
     drop();
     generation++;
     thumbs.disconnect();
+    window.clearTimeout(scheduled);
+    window.removeEventListener('chatpulse:file-expired', onChange);
+    window.removeEventListener('chatpulse:file-kept', onChange);
     document.removeEventListener('keydown', onKey);
     screen.remove();
   }
@@ -111,6 +124,8 @@ export function openLibrary(): void {
     toast(error instanceof Error ? error.message : 'Could not update My cloud', 'error');
   }
   async function refresh(): Promise<void> {
+    if (!screen.isConnected) return;
+    window.clearTimeout(scheduled);
     const request = ++generation;
     const { files, usage: totals } = await api.library();
     if (generation !== request) return;
@@ -179,6 +194,7 @@ export function openLibrary(): void {
       if (!await confirmDialog('Delete file?', `Delete “${file.name}” permanently?${warning}`)) return;
       try {
         await api.deleteFile(file.id);
+        forgetFile(file.id);
         store.changeFile(file.id, true);
         await refresh();
       } catch (error) { report(error); }

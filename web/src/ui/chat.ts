@@ -1170,6 +1170,9 @@ export function mountChatPane(): void {
       return;
     }
     // incremental updates for the already-open chat
+    if (replyingTo && chat.messages.find(m => m.id === replyingTo?.id)?.fileExpired) {
+      replyInfo.textContent = 'File unavailable';
+    }
     renderHeader(chat); // cheap; keeps presence subtitle fresh
     updateHeaderSub(chat);
     const domRows = [...messagesEl.querySelectorAll<HTMLElement>('.msg-row')];
