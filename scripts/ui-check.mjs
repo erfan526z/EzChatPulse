@@ -1537,6 +1537,20 @@ const openChat = async (page, name) => {
   await page.press('.send-file-caption', 'Enter');
   const { file: sent } = await (await uploaded).json();
   await page.locator('.msg-row:not(.pending) .file-name').filter({ hasText: name }).waitFor();
+  const desktop = await session(1280, 900);
+  await openChat(desktop.page, 'Buddy');
+  await desktop.page.locator('.file-name').filter({ hasText: name }).click({ button: 'right' });
+  await desktop.page.locator('.ctx-menu').getByText('Reply', { exact: true }).click();
+  const reply = desktop.page.locator('#reply-bar .reply-info');
+  const preview = desktop.page.locator('.chat-item.active .chat-item-preview');
+  await reply.filter({ hasText: name }).waitFor();
+  await preview.filter({ hasText: name }).waitFor();
+  const headers = { authorization: `Bearer ${auth.token}` };
+  const temp = `temp-${name}`;
+  const uploadTemp = await ctx.request.post(`${BASE}/api/upload`, { headers, multipart: {
+    lifetime: 'temporary', file: { ...file, name: temp, buffer: Buffer.from(temp) },
+  } });
+  const { file: temporary } = await uploadTemp.json();
   await page.click('#chat-header .back-btn');
   await page.click('#btn-me');
   await page.getByText('My cloud', { exact: true }).click();
@@ -1545,6 +1559,14 @@ const openChat = async (page, name) => {
   const usage = page.locator('.library-usage progress').first();
   const before = await usage.evaluate(el => el.value);
   check('My cloud opens with usage and a shared file', await row.isVisible() && before >= file.buffer.length);
+  const promoted = page.locator(`.library-file[data-file-id="${temporary.id}"]`);
+  await promoted.getByRole('button', { name: 'Keep' }).click();
+  await promoted.locator('.temporary-chip').waitFor({ state: 'detached' });
+  check('Keep moves a temporary row to My cloud and updates usage', await promoted.isVisible() &&
+    !await promoted.getByRole('button', { name: 'Keep' }).count() && await usage.evaluate(el => el.value) === before + temp.length);
+  await ctx.request.delete(`${BASE}/api/library/${temporary.id}`, { headers });
+  await promoted.waitFor({ state: 'detached' });
+  check('remote deletion refreshes an open library', await usage.evaluate(el => el.value) === before);
   const extra = `kept-${name}`;
   await page.setInputFiles('#library-upload', { ...file, name: extra, buffer: Buffer.from(extra) });
   const kept = page.locator('.library-file').filter({ hasText: extra });
@@ -1568,6 +1590,11 @@ const openChat = async (page, name) => {
   await page.click('.confirm-delete');
   await row.waitFor({ state: 'detached' });
   check('Delete removes the row and reduces usage', await usage.evaluate(el => el.value) === before - file.buffer.length);
+  await reply.filter({ hasText: 'File unavailable' }).waitFor();
+  check('an open reply and chat preview lose the expired filename', (await preview.innerText()).includes('File unavailable') &&
+    !(await desktop.page.locator('#main-view').innerText()).includes(name));
+  check('no JS errors (live deletion)', !desktop.errors.length, desktop.errors.join(' | '));
+  await desktop.ctx.close();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   await openChat(page, 'Buddy');

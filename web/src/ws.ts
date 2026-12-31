@@ -68,11 +68,11 @@ class ChatSocket {
 
       case 'file.expired':
       case 'file.kept':
-        if (msg.t === 'file.expired') {
-          forgetFile(msg.fileId);
-          window.dispatchEvent(new CustomEvent('chatpulse:file-expired', { detail: msg.fileId }));
-        }
+        if (msg.t === 'file.expired') forgetFile(msg.fileId);
         store.changeFile(msg.fileId, msg.t === 'file.expired');
+        window.dispatchEvent(new CustomEvent(msg.t === 'file.expired' ? 'chatpulse:file-expired' : 'chatpulse:file-kept', {
+          detail: msg.fileId,
+        }));
         break;
 
       case 'msg.deleted':
