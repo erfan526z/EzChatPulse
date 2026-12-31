@@ -42,6 +42,7 @@ class ChatSocket {
   }
 
   private dispatch(msg: Record<string, any>): void {
+    if (msg.t === 'file.expired') window.dispatchEvent(new CustomEvent('chatpulse:file-expired', { detail: msg.fileId }));
     switch (msg.t) {
       case 'ready':
         store.setConnection('online');

@@ -1,5 +1,11 @@
 import type { ChatDTO, ChatSummary, FileDTO, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
 
+export interface AudioTrack {
+  fileId: number;
+  name: string;
+  sender: string;
+}
+
 const TOKEN_KEY = 'chatpulse.token';
 
 export function getToken(): string | null {
@@ -35,7 +41,13 @@ const blobCache = new Map<string, string>();
 /** fetches already running, so N renders of one image cost one request */
 const blobInFlight = new Map<string, Promise<string>>();
 
-export async function authedFileUrl(url: string): Promise<string> {
+/** With cache=false the caller owns the object URL and must revoke it on close. */
+export async function authedFileUrl(url: string, cache = true): Promise<string> {
+  if (!cache) {
+    const res = await fetch(url, { cache: 'no-store', headers: { authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
+    return URL.createObjectURL(await res.blob());
+  }
   const cached = blobCache.get(url);
   if (cached) return cached;
 
@@ -147,6 +159,7 @@ export const api = {
       body: JSON.stringify({ type: 'group', name, userIds }),
     }),
   chat: (id: number) => request<{ chat: ChatDTO }>(`/api/chats/${id}`),
+  chatAudio: (id: number) => request<{ tracks: AudioTrack[] }>(`/api/chats/${id}/audio`),
   messages: (id: number, before?: number) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages${before ? `?before=${before}` : ''}`),
   messagesAround: (id: number, around: number, limit = 50) =>

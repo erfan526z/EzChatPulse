@@ -1001,6 +1001,112 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── Radio: real, silent PCM, unique per run even on a persistent database ─
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const stamp = Date.now();
+  const names = [`first-${stamp}.wav`, `second-${stamp}.wav`];
+  await openChat(page, 'Our Group');
+  for (const [i, name] of names.entries()) {
+    const bytes = 8000 * 20;
+    const wav = Buffer.alloc(60 + bytes, 128);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32);
+    wav.writeUInt16LE(8, 34);
+    wav.write('JUNK', 36);
+    wav.writeUInt32LE(8, 40);
+    wav.writeDoubleLE(stamp + i, 44);
+    wav.write('data', 52);
+    wav.writeUInt32LE(bytes, 56);
+    await page.setInputFiles('#file-input', { name, mimeType: 'audio/wav', buffer: wav });
+    await page.click('.modal-overlay.show .confirm-send');
+    await page.locator('.msg-row:not(.pending)').filter({ hasText: name }).locator('.radio-play').waitFor();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+  }
+  const bar = page.locator('.radio-bar');
+  const playing = () => page.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return audio && !audio.paused && audio.currentTime > 0;
+  });
+  await page.locator('.msg-row').filter({ hasText: names[0] }).locator('.radio-play').click();
+  await playing();
+  check('an audio bubble starts one app-level Radio player', await bar.isVisible() &&
+    await page.locator('#main-view > audio').count() === 1 && (await bar.innerText()).includes(`Radio · ${names[0]}`));
+  check('Radio sits above the phone composer without covering it', await bar.evaluate(el => {
+    const radio = el.getBoundingClientRect();
+    const composer = document.querySelector('#composer').getBoundingClientRect();
+    return radio.width > 0 && radio.right <= innerWidth && radio.bottom <= composer.top && composer.bottom <= innerHeight + 1;
+  }));
+  await page.click('#chat-header .back-btn');
+  check('closing the conversation leaves Radio visible', await bar.isVisible());
+  await page.click('#btn-me');
+  await page.waitForSelector('.settings-screen.show');
+  await page.keyboard.press('Escape');
+  await openChat(page, 'Jack');
+  check('playback survives Settings and a chat switch', await bar.isVisible() && await page.locator('audio').evaluate(a => !a.paused));
+  await bar.focus();
+  await page.keyboard.press('Space');
+  check('Space pauses focused Radio', await page.locator('audio').evaluate(a => a.paused));
+  await page.keyboard.press('Space');
+  await playing();
+  await page.click('#chat-header .back-btn');
+  await openChat(page, 'Our Group');
+  await page.click('.chat-header-main');
+  const chatRadio = page.locator('.radio-chat:not(.hidden)');
+  await chatRadio.waitFor();
+  check('chat info offers the conversation queue', /Radio · this chat \(\d+\)/.test(await chatRadio.innerText()));
+  await chatRadio.click();
+  await page.click('.radio-title');
+  const sheet = page.locator('.radio-sheet');
+  await sheet.locator('.radio-queue button').filter({ hasText: names[0] }).click();
+  check('sheet lists tracks and names the current sender', await sheet.locator('h2').textContent() === names[0] &&
+    Boolean(await sheet.locator(':scope > span').textContent()) && await sheet.locator('.radio-queue button').count() >= 2);
+  await page.keyboard.press('Escape');
+  await playing();
+  // Let the browser emit a real ended event.
+  await page.locator('audio').evaluate(a => { a.currentTime = a.duration - 0.1; });
+  await page.waitForFunction(name => document.querySelector('.radio-title').textContent.includes(name), names[1]);
+  await playing();
+  check('ended advances Radio and Media Session', await page.evaluate(name =>
+    !navigator.mediaSession || navigator.mediaSession.metadata?.title === name, names[1]));
+  await bar.locator('[title="Previous"]').click();
+  await playing();
+  check('previous returns to the preceding file', (await bar.innerText()).includes(names[0]));
+  await bar.locator('[title="Next"]').click();
+  await playing();
+  check('next selects the following file', (await bar.innerText()).includes(names[1]));
+  await bar.locator('[title="Pause"]').click();
+  await page.locator('.radio-seek').evaluate(input => {
+    input.value = '7';
+    input.dispatchEvent(new Event('input'));
+    document.querySelector('audio').volume = 0.4;
+  });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('chatpulse.radio.v1')).volume === 0.4);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('chatpulse.radio.v1')));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1);
+  const restored = await page.locator('audio').evaluate(a => ({
+    paused: a.paused, position: a.currentTime, volume: a.volume,
+    saved: JSON.parse(localStorage.getItem('chatpulse.radio.v1')),
+  }));
+  check('reload restores the paused queue, track, seek position and volume', restored.paused &&
+    Math.abs(restored.position - 7) < 0.25 && restored.volume === 0.4 && saved.index === restored.saved.index &&
+    JSON.stringify(saved.queue) === JSON.stringify(restored.saved.queue) && (await bar.innerText()).includes(names[1]));
+  await bar.locator('[title="Play"]').click();
+  await playing();
+  await bar.locator('[title="Close Radio"]').click();
+  check('close stops and hides Radio', await bar.isHidden() && await page.locator('audio').evaluate(a => a.paused && !a.src));
+  check('no JS errors (Radio)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── bubble chain geometry ────────────────────────────────────────────────
 {
   const { ctx, page, errors } = await session(390, 844);

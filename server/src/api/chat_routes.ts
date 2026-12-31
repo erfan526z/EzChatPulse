@@ -18,6 +18,7 @@ import { listMessages, listMessagesAround, markRead } from '../services/messages
 import { broadcastToChat, sendToUser } from '../ws/hub.js';
 import { memberIds } from '../services/membership.js';
 import { searchMessages, SEARCH_MIN_QUERY } from '../services/search.js';
+import { chatAudio } from '../services/chat-audio.js';
 
 const router = Router();
 
@@ -84,6 +85,10 @@ router.get('/chats/:id/messages', requireAuth, wrap(async (req, res) => {
       : listMessages(getDb(), req.userId, chatId, before, limit);
   res.json({ messages });
 }));
+
+router.get('/chats/:id/audio', requireAuth, (req, res) => {
+  res.json({ tracks: chatAudio(getDb(), req.userId, Number(req.params.id)) });
+});
 
 router.post('/chats/:id/read', requireAuth, wrap(async (req, res) => {
   const chatId = Number(req.params.id);

@@ -6,6 +6,7 @@ import { avatarEl, formatLastSeen } from './format';
 import { toast } from './toast';
 import { pushBackLayer } from './back-stack';
 import { actionRow } from './action-row';
+import { chatRadioRow } from './player';
 
 /**
  * A person's profile — the same screen shape as group info (chat-info.ts).
@@ -35,7 +36,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
-export async function openProfile(userId: number): Promise<void> {
+export async function openProfile(userId: number, chatId?: number): Promise<void> {
   closeCurrent?.();
 
   let data;
@@ -127,6 +128,8 @@ export async function openProfile(userId: number): Promise<void> {
       ]),
     );
   }
+
+  if (chatId) scroll.append(chatRadioRow(chatId, close));
 
   // ── fields: value above its label ───────────────────────────────────────
   const fieldGroup = (value: string, label: string): HTMLDivElement => {
