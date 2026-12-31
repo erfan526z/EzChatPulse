@@ -10,8 +10,9 @@ import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
 import { closeForChat } from './notifications';
 import { getDraft, setDraft, clearDraft } from './drafts';
-import { unavailableFile } from './library';
-import type { UIChat, UIMessage, MemberInfo } from '../types';
+import { temporaryChip, unavailableFile } from './library';
+import { lifetimePicker } from './lifetime';
+import type { UIChat, UIMessage, MemberInfo, Lifetime } from '../types';
 
 let currentChatId: number | null = null;
 let atBottom = true;
@@ -159,6 +160,7 @@ export function mountChatPane(): void {
       row.append(meta, dl);
       content.appendChild(row);
     }
+    if (msg.file?.temporary) content.append(temporaryChip());
     if (msg.kind !== 'text' && msg.text) {
       const cap = document.createElement('div');
       cap.className = 'msg-caption';
@@ -1035,12 +1037,12 @@ export function mountChatPane(): void {
   });
 
   /**
-   * Ask for a caption before the upload starts. Resolves with the trimmed text
+   * Choose a lifetime and caption before upload. Resolves with the trimmed text
    * ('' is fine), or null when the dialog was cancelled — Escape, the overlay
    * and the Cancel button all mean "don't send". Enter sends, Shift+Enter breaks
    * the line, like the composer.
    */
-  function askFileCaption(file: File): Promise<string | null> {
+  function askFileCaption(file: File): Promise<{ caption: string; lifetime: Lifetime } | null> {
     return new Promise((resolve) => {
       const image = isImageMime(file.type);
       const root = document.createElement('div');
@@ -1094,7 +1096,8 @@ export function mountChatPane(): void {
       sendBtn.textContent = 'Send';
       actions.append(cancelBtn, sendBtn);
 
-      root.append(title, preview, caption, actions);
+      const lifetime = lifetimePicker(image);
+      root.append(title, preview, lifetime.element, caption, actions);
 
       let settled = false;
       let close: () => void = () => {};
@@ -1103,7 +1106,7 @@ export function mountChatPane(): void {
         settled = true;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         close();
-        resolve(value);
+        resolve(value === null ? null : { caption: value, lifetime: lifetime.value });
       };
       // the callback covers Escape / overlay / back-button dismissal
       close = openModal(root, { onClose: () => finish(null) });
@@ -1122,13 +1125,14 @@ export function mountChatPane(): void {
   async function attachFile(file: File): Promise<void> {
     const chat = store.activeChat();
     if (!chat || editing) return;
-    const caption = await askFileCaption(file);
-    if (caption === null) return;
+    const choice = await askFileCaption(file);
+    if (!choice) return;
+    const { caption, lifetime } = choice;
     progressWrap.classList.remove('hidden');
     try {
       const { file: meta } = await api.upload(file, (pct) => {
         progressBar.style.width = `${pct}%`;
-      });
+      }, lifetime);
       const kind = isImageMime(meta.mime) ? 'image' : 'file';
       const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       store.addMessage(chat.id, {

@@ -1,4 +1,4 @@
-import type { ChatDTO, ChatSummary, FileDTO, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
+import type { ChatDTO, ChatSummary, FileDTO, Lifetime, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
 
 const TOKEN_KEY = 'chatpulse.token';
 
@@ -202,9 +202,10 @@ export const api = {
   }>('/api/library'),
   keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
   deleteFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
-  upload: (file: File, onProgress?: (pct: number) => void) =>
+  upload: (file: File, onProgress?: (pct: number) => void, lifetime: Lifetime = 'kept') =>
     new Promise<{ file: FileDTO }>((resolve, reject) => {
       const fd = new FormData();
+      fd.append('lifetime', lifetime);
       fd.append('file', file);
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/upload');

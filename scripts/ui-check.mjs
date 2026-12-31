@@ -567,6 +567,7 @@ const openChat = async (page, name) => {
     previewImg: Boolean(document.querySelector('.send-file-preview img')),
     name: document.querySelector('.send-file-preview .file-name')?.textContent,
   }));
+  check('an image defaults to Temporary', await page.locator('.file-lifetime [aria-pressed=true]').textContent() === 'Temporary');
   // the dev dataset is persistent: count rows with this caption before sending
   const capBefore = await page.locator('.msg-row').filter({ hasText: 'picker caption text' }).count();
   await page.fill('.send-file-caption', 'picker caption text');
@@ -1250,6 +1251,33 @@ const openChat = async (page, name) => {
   check('Edit unwinds two rows and grows the picture', open.h > 150 && open.rows === 2 && open.avatar > 70, JSON.stringify({ h: open.h, avatar: open.avatar }));
   check('Apply starts disabled in both rows', open.applies.every(Boolean), JSON.stringify(open.applies));
   check('no JS errors (settings)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── An open chat reacts to the same file.expired event as pool eviction ───
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const name = `temporary-${Date.now()}.txt`;
+  const caption = `lifetime ${Date.now()}`;
+  await openChat(page, 'Buddy');
+  await page.setInputFiles('#file-input', { name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  check('a document defaults to My cloud with two choices',
+    await page.locator('.file-lifetime button').count() === 2 &&
+    await page.locator('.file-lifetime [aria-pressed=true]').textContent() === 'My cloud');
+  await page.getByRole('button', { name: 'Temporary' }).click();
+  await page.fill('.send-file-caption', caption);
+  const upload = page.waitForResponse(r => r.url().endsWith('/api/upload'));
+  await page.click('.confirm-send');
+  const { file } = await (await upload).json();
+  const row = page.locator('.msg-row:not(.pending)').filter({ hasText: caption });
+  await row.waitFor();
+  check('selected temporary lifetime reaches the server and bubble', file.temporary && await row.locator('.temporary-chip').isVisible());
+  await ctx.request.delete(`${BASE}/api/library/${file.id}`, { headers: { authorization: `Bearer ${auth.token}` } });
+  await row.locator('.file-unavailable').waitFor();
+  check('file.expired replaces an open temporary bubble with only the tile and caption',
+    await row.locator('.temporary-chip, .file-name, .file-size, img').count() === 0 &&
+    await row.locator('.file-unavailable').textContent() === 'File unavailable');
+  check('no JS errors (file lifetime)', !errors.length, errors.join(' | '));
   await ctx.close();
 }
 

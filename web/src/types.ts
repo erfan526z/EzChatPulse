@@ -40,6 +40,8 @@ export interface ProfileResponse {
   sharedPrivateChat: boolean;
 }
 
+export type Lifetime = 'temporary' | 'kept';
+
 export interface FileDTO {
   id: number;
   name: string;

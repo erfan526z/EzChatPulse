@@ -137,11 +137,11 @@ two-option choice: **Temporary** / **My cloud**.
 
 **Acceptance checklist**
 
-- [ ] dialog shows the two options with the right default per type — ui:check
+- [x] dialog shows the two options with the right default per type — ui:check
       for a PNG (Temporary preselected) and a .txt (My cloud selected)
-- [ ] uploads carry `lifetime`; server honours it (tests from A cover the rest)
-- [ ] evicted temporary bubble shows the generic placeholder in an open chat
-- [ ] tokens only; no colour noise in the dialog
+- [x] uploads carry `lifetime`; server honours it (tests from A cover the rest)
+- [x] evicted temporary bubble shows the generic placeholder in an open chat
+- [x] tokens only; no colour noise in the dialog
 
 ---
 

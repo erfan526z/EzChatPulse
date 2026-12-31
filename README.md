@@ -31,7 +31,8 @@ Installable as a web app (PWA) on desktop and Android.
 - Thumbnails (512 px WebP) for bubbles, the original on click
 - Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
 - Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
-- Sending a file or image opens a dialog first: preview, optional caption, Send
+- Sending a file or image opens a dialog first: preview, lifetime (Temporary
+  for images, My cloud for other files), optional caption, Send
   (Enter sends, Shift+Enter breaks the line, Escape cancels without sending)
 - Drag & drop a file onto a conversation (same caption dialog)
 
