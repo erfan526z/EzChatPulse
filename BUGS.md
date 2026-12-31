@@ -572,3 +572,8 @@ clones the row per uploader over the shared blob. A member who left a group show
 as "user 15" (byline resolved from `chat_members`); messages now carry
 `senderName` and the bubble shows "Name (left)" italic. Last member leaving still
 deletes the group with all messages (covered by a test).
+
+**31 Dec (later) — captions were not editable**: the Edit menu item was shown only
+for `kind === 'text'` and `editMessage` rejected anything else. Now an image/file
+message's caption can be edited like text (and cleared with an empty composer);
+text messages still need a body.

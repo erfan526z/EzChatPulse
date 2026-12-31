@@ -13,7 +13,8 @@ Installable as a web app (PWA) on desktop and Android.
 **Messaging**
 - Real-time delivery over WebSocket (send → ack → fan-out, optimistic UI)
 - Private chats & group chats (admin-managed membership, leave/delete group)
-- Reply to a message (quoted block, click to jump), edit in the composer, delete for me / for everyone
+- Reply to a message (quoted block, click to jump), edit in the composer, delete for me / for everyone;
+  edits cover media captions too (clear one with an empty composer)
 - Message search: SQLite FTS5 index, membership-scoped, tokens sanitised, recency-ranked
 - Emoji picker (8 offline categories, cursor-aware insert)
 - Presence: online / last seen, live in the UI, multi-device safe
@@ -189,8 +190,8 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 166 integration tests (real HTTP + WS + in-memory DB)
-npm run ui:check               # 117 browser invariants (Playwright, against the dev stack)
+npm test                       # 167 integration tests (real HTTP + WS + in-memory DB)
+npm run ui:check               # 119 browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages
 npm run smoke                  # full auth flow against the live server
