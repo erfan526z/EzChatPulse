@@ -680,6 +680,27 @@ const openChat = async (page, name) => {
   await b.ctx.close();
 }
 
+
+// ── copy text from the message menu ────────────────────────────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE });
+  await openChat(page, 'Jack');
+  await page.waitForTimeout(600);
+  await page.fill('#msg-input', 'copy probe text');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(1000);
+  await page.locator('.msg-row').filter({ hasText: 'copy probe text' }).last().click({ button: 'right' });
+  await page.waitForTimeout(300);
+  const hasCopy = await page.locator('.ctx-item').filter({ hasText: 'Copy text' }).count();
+  await page.locator('.ctx-item').filter({ hasText: 'Copy text' }).first().click();
+  await page.waitForTimeout(300);
+  const clip = await page.evaluate(() => navigator.clipboard.readText());
+  check('the message menu copies text to the clipboard', hasCopy === 1 && clip === 'copy probe text', JSON.stringify({ hasCopy, clip }));
+  check('no JS errors (copy)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in

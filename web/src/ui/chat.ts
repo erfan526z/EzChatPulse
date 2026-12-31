@@ -463,6 +463,33 @@ export function mountChatPane(): void {
   }
 
   /** Open the per-message menu (Reply / Edit / Delete for me / Delete for everyone). */
+  /** Clipboard with a fallback for browsers that refuse the async API. */
+  async function copyToClipboard(text: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Copied');
+      return;
+    } catch {
+      /* fall through to the legacy path */
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try {
+      ok = document.execCommand('copy');
+    } catch {
+      ok = false;
+    }
+    ta.remove();
+    if (ok) toast('Copied');
+    else toast('Could not copy', 'error');
+  }
+
   function openMessageMenu(chat: UIChat, msg: UIMessage, row: HTMLElement, x: number, y: number): void {
     closeMessageMenu();
     const mine = isMine(msg);
@@ -480,6 +507,14 @@ export function mountChatPane(): void {
         input.focus();
       }),
     );
+    if (!msg.deletedAt && (msg.text ?? '').trim()) {
+      menu.appendChild(
+        menuItem('copy', 'Copy text', false, () => {
+          closeMessageMenu();
+          void copyToClipboard(msg.text ?? '');
+        }),
+      );
+    }
     if (canEdit) {
       menu.appendChild(
         menuItem('edit', 'Edit', false, () => {
