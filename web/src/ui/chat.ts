@@ -6,6 +6,7 @@ import { avatarEl, formatClock, formatLastSeen, formatBytes, isImageMime } from 
 import { openProfile } from './profile';
 import { openChatInfo } from './chat-info';
 import { playAudioMessage } from './player';
+import { imageBubble, setImagePreview, videoPoster } from './media';
 import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
@@ -108,22 +109,7 @@ export function mountChatPane(): void {
     if (msg.kind === 'text') {
       content.textContent = msg.text ?? '';
     } else if (msg.kind === 'image' && msg.file) {
-      const img = document.createElement('img');
-      img.alt = msg.file.name;
-      img.loading = 'lazy';
-      img.addEventListener('click', () => openLightbox(msg.file!.url, msg.file!.name));
-      // Bubbles render the thumbnail; the lightbox above opens the original.
-      // No `img.src` before the authed fetch — a bare URL has no Authorization
-      // header, so it would answer 401 and trigger a second request.
-      void authedFileUrl(msg.file.thumbUrl ?? msg.file.url)
-        .then((u) => {
-          img.src = u;
-        })
-        .catch(() => {
-          img.classList.add('img-error');
-          img.title = 'Failed to load image';
-        });
-      content.appendChild(img);
+      content.append(imageBubble(msg.file));
       if (msg.text) {
         const cap = document.createElement('div');
         cap.className = 'msg-caption';
@@ -131,6 +117,7 @@ export function mountChatPane(): void {
         content.appendChild(cap);
       }
     } else if (msg.file) {
+      if (msg.file.mime.startsWith('video/')) content.append(videoPoster(msg.file));
       const row = document.createElement('div');
       row.className = 'file-row';
       if (msg.file.mime.startsWith('audio/')) {
@@ -1062,7 +1049,7 @@ export function mountChatPane(): void {
       if (image) {
         const img = document.createElement('img');
         objectUrl = URL.createObjectURL(file);
-        img.src = objectUrl;
+        void setImagePreview(img, objectUrl).catch(() => img.classList.add('img-error'));
         img.alt = file.name;
         preview.appendChild(img);
       } else {
@@ -1232,27 +1219,4 @@ export function mountChatPane(): void {
     renderTypingBar(chat);
     refreshTicks();
   });
-}
-
-// ── members modal ───────────────────────────────────────────────────────
-// ── lightbox ────────────────────────────────────────────────────────────
-async function openLightbox(url: string, name: string): Promise<void> {
-  const lb = $('#lightbox');
-  lb.innerHTML = '';
-  lb.classList.remove('hidden');
-  const img = document.createElement('img');
-  img.alt = name;
-  try {
-    img.src = await authedFileUrl(url);
-  } catch {
-    img.alt = 'Failed to load image';
-  }
-  const close = document.createElement('button');
-  close.className = 'lb-close';
-  setIcon(close, 'cancel');
-  close.addEventListener('click', () => lb.classList.add('hidden'));
-  lb.addEventListener('click', (e) => {
-    if (e.target === lb) lb.classList.add('hidden');
-  });
-  lb.append(img, close);
 }

@@ -7,7 +7,7 @@ import { config } from '../config.js';
 import { getDb } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { storeUpload, getFileRow } from '../services/files.js';
-import { ensureThumb, thumbMime } from '../services/thumbs.js';
+import { ensureThumb, hasAnimation, thumbMime } from '../services/thumbs.js';
 
 const router = Router();
 
@@ -32,7 +32,7 @@ router.post('/upload', requireAuth, upload.single('file'), wrap(async (req, res)
   // Build the bubble-sized version now so the first render is instant; failure
   // is harmless (the download route regenerates lazily).
   const row = getFileRow(db, file.id);
-  if (row) await ensureThumb(db, row);
+  if (row && !await hasAnimation(row)) await ensureThumb(db, row);
   res.status(201).json({ file });
 }));
 
@@ -87,13 +87,15 @@ router.get('/files/:id', requireAuth, wrap(async (req, res) => {
   // `?thumb=1` → bubble-sized webp (generated on first use, so older uploads
   // heal automatically). Falls back to the original when there is no thumbnail.
   const wantThumb = req.query.thumb === '1';
-  const thumb = wantThumb ? await ensureThumb(db, file) : null;
+  const animated = await hasAnimation(file);
+  const thumb = wantThumb && !animated ? await ensureThumb(db, file) : null;
   const servePath = thumb?.absPath ?? abs;
   const serveSize = thumb?.size ?? file.size;
   const contentType = thumb ? thumbMime() : file.mime;
   const isImage = contentType.startsWith('image/');
 
   res.setHeader('Content-Type', contentType);
+  if (animated) res.setHeader('X-Animated-Image', '1');
   res.setHeader('Content-Length', String(serveSize));
   res.setHeader(
     'Content-Disposition',

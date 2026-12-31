@@ -208,10 +208,10 @@ singleton with a queue of file ids.
 
 **Acceptance checklist**
 
-- [ ] video bubble → lightbox video, closing removes/pauses the element
+- [x] video bubble → lightbox video, closing removes/pauses the element
       (ui:check asserts element state)
-- [ ] autoplay toggle exists in settings and changes animated-image behaviour
-- [ ] image bubbles / lightbox checks unchanged; 390 × 844 clean
+- [x] autoplay toggle exists in settings and changes animated-image behaviour
+- [x] image bubbles / lightbox checks unchanged; 390 × 844 clean
 
 ---
 

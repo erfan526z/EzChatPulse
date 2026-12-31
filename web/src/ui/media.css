@@ -1,0 +1,41 @@
+.media-preview {
+  display: grid;
+  position: relative;
+  place-items: center;
+  padding: 0;
+  margin-inline: auto;
+  overflow: hidden;
+  border: none;
+  border-radius: var(--r-bubble);
+  background: var(--bg-press);
+  cursor: pointer;
+  min-width: var(--avatar-row);
+  min-height: var(--avatar-row);
+}
+.video-poster {
+  width: min(15rem, 100%);
+  min-height: calc(2 * var(--bar-h));
+  margin-bottom: var(--s-2);
+}
+.media-preview canvas {
+  display: block;
+  max-width: 15rem;
+  max-height: 22rem;
+  object-fit: contain;
+}
+.video-poster canvas { width: 100%; }
+.media-badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--avatar-row);
+  height: var(--avatar-row);
+  border-radius: var(--r-pill);
+  background: var(--bg-bar);
+  color: var(--text-1);
+  opacity: 0.9;
+}
+#lightbox video {
+  max-width: 100%;
+  max-height: calc(var(--app-height, 100dvh) - 2 * var(--bar-h));
+}

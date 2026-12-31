@@ -1001,6 +1001,103 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── Video and animated pictures: real browser decoders, no external media ──
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const stamp = Date.now();
+  await openChat(page, 'Dr. Green');
+  async function send(name, mimeType, buffer) {
+    const caption = `media ${stamp} ${name}`;
+    await page.setInputFiles('#file-input', { name, mimeType, buffer });
+    await page.fill('.send-file-caption', caption);
+    await page.click('.modal-overlay.show .confirm-send');
+    const row = page.locator('.msg-row:not(.pending)').filter({ hasText: caption });
+    await row.waitFor();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+    return row;
+  }
+  const clip = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext('2d');
+    const stream = canvas.captureStream(12);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+    const chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 12; i++) {
+      context.fillStyle = `hsl(${i * 15} 60% 50%)`;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await new Promise(resolve => setTimeout(resolve, 90));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach(t => t.stop());
+    return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
+  });
+  const videoRow = await send(`clip-${stamp}.webm`, 'video/webm', Buffer.from(clip));
+  const poster = videoRow.locator('.video-poster');
+  await poster.locator('canvas').waitFor();
+  check('video bubble has a decoded poster and a play badge', await poster.locator('canvas').evaluate(canvas =>
+    canvas.width === 320 && canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0) &&
+    await poster.locator('.media-badge').isVisible());
+  await poster.click();
+  await page.waitForFunction(() => document.querySelector('#lightbox video')?.readyState >= 1);
+  const player = await page.locator('#lightbox video').elementHandle();
+  check('lightbox video is inline, authenticated and paused with controls', await player.evaluate(v =>
+    v.src.startsWith('blob:') && v.controls && v.playsInline && v.preload === 'metadata' && !v.autoplay && v.paused));
+  await player.evaluate(v => v.play());
+  await page.keyboard.press('Escape');
+  check('Escape pauses and removes the video while leaving the chat open',
+    await player.evaluate(v => !v.isConnected && v.paused) && await page.locator('#chat-header').isVisible());
+
+  // Two solid frames (green, blue) in a looping GIF.
+  const gif = Buffer.from('R0lGODlhJAAYAPAAACFcQwAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAHgAAACwAAAAAJAAYAAACHISPqcvtD6OctNqLs968+w+G4kiW5omm6sq2RwEAIfkEAB4AAAAsAAAAACQAGACAeqL/AAAAAhyEj6nL7Q+jnLTai7PevPsPhuJIluaJpurKtkcBADs=', 'base64');
+  const picture = await send(`loop-${stamp}.gif`, 'image/gif', gif);
+  const animation = picture.locator('.animated-picture');
+  await animation.locator('img').waitFor();
+  check('animated pictures autoplay by default', await animation.locator('img').isVisible());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await animation.locator('.media-badge').waitFor();
+  check('reduced motion shows the first frame', await animation.locator('canvas').evaluate(c =>
+    c.getContext('2d').getImageData(0, 0, 1, 1).data[1] === 92));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await animation.locator('img').waitFor();
+  await page.click('#chat-header .back-btn');
+  await page.click('#btn-me');
+  const toggle = page.getByRole('switch', { name: 'Autoplay animated media' });
+  await toggle.click();
+  check('Autoplay animated media can be switched off', await toggle.getAttribute('aria-checked') === 'false');
+  await page.reload();
+  await openChat(page, 'Dr. Green');
+  await animation.locator('.media-badge').waitFor();
+  check('off persists after reload and shows a still with a play badge', await animation.locator('canvas').isVisible() &&
+    await animation.locator('img').count() === 0);
+  await animation.click();
+  check('tap plays the animation in place', await animation.locator('img').isVisible() && !await animation.locator('.media-badge').count());
+  await animation.click();
+  await page.waitForFunction(() => document.querySelector('#lightbox img')?.naturalWidth > 0);
+  await page.click('.lb-close');
+  check('image lightbox still opens and closes', await page.locator('#lightbox').isHidden());
+  // The same two solid frames encoded as WebP and PNG with an acTL chunk.
+  for (const [type, data] of [
+    ['webp', 'UklGRswAAABXRUJQVlA4WAoAAAACAAAAHwAAFwAAQU5JTQYAAAD/////AABBTk1GSgAAAAAAAAAAAB8AABcAACwBAAJWUDggMgAAABADAJ0BKiAAGAA+kUKcSiWjoqGoCACwEgllAMq0GHBeAAD+73Q7/zh3Z52dHvSXoAAAQU5NRk4AAAAAAAAAAAAfAAAXAAAsAQAAVlA4IDYAAADUAgCdASogABgAPpFCnEoCgIAAASCWUAy1qAAEBQUAAP7n5L/+Ic6HOhzMZ/XwBTxiiLvQAAA='],
+    ['png', 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAgAAAAGAAAAAAAAAAAAAEAAgAAlxofBAAAACZJREFUeJxjVIhyYqAlYKGp6aMWjFowasGoBaMWjFowasGoBVQDAGD+ARpo9+xyAAAAGmZjVEwAAAABAAAAIAAAABgAAAAAAAAAAAABAAIAAAxp9dAAAAArZmRBVAAAAAJ4nGOsXPCPgZaAhaamj1owasGoBaMWjFowasGoBaMWUA0AALIhAnVtexPoAAAAAElFTkSuQmCC'],
+  ]) {
+    const row = await send(`animation-${stamp}.${type}`, `image/${type}`, Buffer.from(data, 'base64'));
+    const preview = row.locator('.animated-picture');
+    await preview.locator('canvas').waitFor();
+    const paused = await preview.locator('.media-badge').isVisible() && !await preview.locator('img').count();
+    await preview.click();
+    check(`animated ${type} waits for a tap when autoplay is off`, paused && await preview.locator('img').isVisible());
+  }
+  check('media fits the phone without horizontal scrolling', await page.locator('#messages').evaluate(el => el.scrollWidth <= el.clientWidth));
+  check('no JS errors (video and motion)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── Radio: real, silent PCM, unique per run even on a persistent database ─
 {
   const { ctx, page, errors } = await session(390, 844);
