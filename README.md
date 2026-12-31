@@ -189,7 +189,7 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 163 integration tests (real HTTP + WS + in-memory DB)
+npm test                       # 166 integration tests (real HTTP + WS + in-memory DB)
 npm run ui:check               # 117 browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages

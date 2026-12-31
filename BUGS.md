@@ -562,3 +562,13 @@ so the accent gradient tiled into the transparent 1px border; fixed with
 open a caption dialog before upload. `/admin` is no longer public: only an admin
 session cookie (set at login, refreshed per request, bumped-version aware) gets
 the page; no in-page login form.
+
+**31 Dec — test notes (erfan526z2, group "Old core")**: the expanded profile row's
+"Add" button did nothing on the phone and an upload gave no feedback (3 taps, one
+landed upload) — both pickers are now `<label for>` the file input and the avatar
+pulses while uploading. Identical bytes uploaded by a second account got the first
+account's file row, so attaching/avatar failed the ownership check — dedupe now
+clones the row per uploader over the shared blob. A member who left a group showed
+as "user 15" (byline resolved from `chat_members`); messages now carry
+`senderName` and the bubble shows "Name (left)" italic. Last member leaving still
+deletes the group with all messages (covered by a test).
