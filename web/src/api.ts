@@ -33,9 +33,12 @@ export interface CaptchaChallenge {
 // the token and exposed as object URLs (cached per file URL).
 const blobCache = new Map<string, string>();
 /** fetches already running, so N renders of one image cost one request */
-const blobInFlight = new Map<string, Promise<string>>();
+const blobInFlight = new Map<string, { promise: Promise<string>; controller: AbortController }>();
 
 export function forgetFile(id: number): void {
+  for (const [url, pending] of blobInFlight) {
+    if (url.split('?')[0] === `/api/files/${id}`) pending.controller.abort();
+  }
   for (const [url, blob] of blobCache) {
     if (url.split('?')[0] !== `/api/files/${id}`) continue;
     URL.revokeObjectURL(blob);
@@ -48,17 +51,20 @@ export async function authedFileUrl(url: string): Promise<string> {
   if (cached) return cached;
 
   const running = blobInFlight.get(url);
-  if (running) return running;
+  if (running) return running.promise;
 
+  const controller = new AbortController();
   const job = (async () => {
-    const res = await fetch(url, { headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(url, { signal: controller.signal, headers: { authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
-    const objUrl = URL.createObjectURL(await res.blob());
+    const blob = await res.blob();
+    controller.signal.throwIfAborted();
+    const objUrl = URL.createObjectURL(blob);
     blobCache.set(url, objUrl);
     return objUrl;
   })().finally(() => blobInFlight.delete(url));
 
-  blobInFlight.set(url, job);
+  blobInFlight.set(url, { promise: job, controller });
   return job;
 }
 
