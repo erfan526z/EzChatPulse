@@ -342,3 +342,51 @@ test('a member who joins a busy group starts with zero unread', async () => {
   const aliceRow = aliceChats.chats.find((c: { id: number }) => c.id === chatId);
   assert.ok((aliceRow.unread ?? 0) >= 25, `alice should see the backlog, got ${aliceRow.unread}`);
 });
+
+// ── a member who left keeps their name on old messages ────────────────
+test('messages carry the sender name, so a member who left is still named', async () => {
+  const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+  const bob = await registerUser(ctx, 'bob', 'Bob', 'password123');
+  const wsA = await wsConnectAuthed(ctx.port, alice.token);
+  const wsB = await wsConnectAuthed(ctx.port, bob.token);
+  const chatId = await createGroup(alice.token, 'Old core', [bob.user.id]);
+
+  // Bob says something, then leaves the group
+  wsB.send(JSON.stringify({ t: 'msg.send', cid: chatId, tempId: 't1', kind: 'text', text: 'hello' }));
+  const ack = await waitForMessage(wsB, (m) => m.t === 'msg.ack' && m.tempId === 't1');
+  assert.equal(ack.msg.senderName, 'Bob');
+
+  const leave = await authed(`/api/chats/${chatId}/leave`, bob.token, { method: 'POST' });
+  assert.equal(leave.status, 200);
+
+  // the group lists only Alice now...
+  const chat = (await (await authed(`/api/chats/${chatId}`, alice.token)).json()) as any;
+  assert.equal(chat.chat.members.length, 1);
+  // ...yet the history still names Bob (the client renders "Bob (left)")
+  const history = (await (await authed(`/api/chats/${chatId}/messages`, alice.token)).json()) as any;
+  const msg = history.messages.find((m: any) => m.id === ack.msg.id);
+  assert.equal(msg.senderName, 'Bob');
+  assert.equal(msg.senderId, bob.user.id);
+  wsA.close();
+  wsB.close();
+});
+
+test('the last member leaving deletes the group and its messages', async () => {
+  const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+  const bob = await registerUser(ctx, 'bob', 'Bob', 'password123');
+  const wsA = await wsConnectAuthed(ctx.port, alice.token);
+  const wsB = await wsConnectAuthed(ctx.port, bob.token);
+  const chatId = await createGroup(alice.token, 'Last one out', [bob.user.id]);
+  wsB.send(JSON.stringify({ t: 'msg.send', cid: chatId, tempId: 't1', kind: 'text', text: 'bye' }));
+  await waitForMessage(wsB, (m) => m.t === 'msg.ack' && m.tempId === 't1');
+
+  assert.equal((await authed(`/api/chats/${chatId}/leave`, bob.token, { method: 'POST' })).status, 200);
+  assert.equal((await authed(`/api/chats/${chatId}/leave`, alice.token, { method: 'POST' })).status, 200);
+
+  const count = (sql: string): number => (ctx.db.prepare(sql).get(chatId) as { n: number }).n;
+  assert.equal(count('SELECT COUNT(*) AS n FROM chats WHERE id = ?'), 0);
+  assert.equal(count('SELECT COUNT(*) AS n FROM messages WHERE chat_id = ?'), 0);
+  assert.equal(count('SELECT COUNT(*) AS n FROM chat_members WHERE chat_id = ?'), 0);
+  wsA.close();
+  wsB.close();
+});

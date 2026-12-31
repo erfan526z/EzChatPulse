@@ -171,6 +171,18 @@ export function mountChatPane(): void {
     return content;
   }
 
+  /**
+   * Who sent this message? A current member carries the live display name; a
+   * member who has since left is still named from the message itself, marked
+   * "(left)" instead of falling back to "user 17".
+   */
+  function senderOf(chat: UIChat, msg: UIMessage): { name: string; left: boolean; avatarUrl: string | null } {
+    const member = chat.members.find((m) => m.userId === msg.senderId);
+    if (member) return { name: member.displayName, left: false, avatarUrl: member.avatarUrl ?? null };
+    if (msg.senderName) return { name: msg.senderName, left: true, avatarUrl: null };
+    return { name: `user ${msg.senderId}`, left: false, avatarUrl: null };
+  }
+
   function makeMessageNode(chat: UIChat, msg: UIMessage): HTMLElement {
     const mine = isMine(msg);
     const row = document.createElement('div');
@@ -182,8 +194,8 @@ export function mountChatPane(): void {
     if (msg.failed) row.classList.add('failed');
 
     if (!mine && chat.type === 'group') {
-      const sender = chat.members.find((m) => m.userId === msg.senderId);
-      const senderAvatar = avatarEl(msg.senderId, sender?.displayName ?? '?', 34, sender?.avatarUrl);
+      const sender = senderOf(chat, msg);
+      const senderAvatar = avatarEl(msg.senderId, sender.name, 34, sender.avatarUrl);
       senderAvatar.classList.add('clickable-avatar');
       senderAvatar.addEventListener('click', () => void openProfile(msg.senderId));
       row.appendChild(senderAvatar);
@@ -194,8 +206,9 @@ export function mountChatPane(): void {
     if (!mine && chat.type === 'group') {
       const senderName = document.createElement('div');
       senderName.className = 'msg-sender';
-      const sender = chat.members.find((m) => m.userId === msg.senderId);
-      senderName.textContent = sender?.displayName ?? `user ${msg.senderId}`;
+      const sender = senderOf(chat, msg);
+      senderName.textContent = sender.left ? `${sender.name} (left)` : sender.name;
+      if (sender.left) senderName.classList.add('left');
       senderName.addEventListener('click', () => void openProfile(msg.senderId));
       bubble.appendChild(senderName);
     }
@@ -209,8 +222,8 @@ export function mountChatPane(): void {
       if (target) {
         const qSender = document.createElement('div');
         qSender.className = 'msg-quote-sender';
-        qSender.textContent =
-          chat.members.find((m) => m.userId === target.senderId)?.displayName ?? `user ${target.senderId}`;
+        const qInfo = senderOf(chat, target);
+        qSender.textContent = qInfo.left ? `${qInfo.name} (left)` : qInfo.name;
         const qText = document.createElement('div');
         qText.className = 'msg-quote-text';
         qText.textContent = previewOf(target);

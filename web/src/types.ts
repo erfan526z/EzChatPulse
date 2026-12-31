@@ -54,6 +54,8 @@ export interface MessageDTO {
   id: number;
   chatId: number;
   senderId: number;
+  /** the sender's display name — still there after they leave the group */
+  senderName?: string;
   kind: 'text' | 'image' | 'file';
   text: string | null;
   file: FileDTO | null;

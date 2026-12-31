@@ -2844,6 +2844,29 @@ button.set-row {
   color: var(--danger);
 }
 
+/* the picture is uploading: the avatar pulses, both pickers stop answering */
+.set-profile.avatar-uploading .set-avatar-btn,
+.set-profile.avatar-uploading .set-avatar-upload {
+  pointer-events: none;
+  opacity: 0.55;
+}
+
+.set-profile.avatar-uploading .set-avatar .avatar,
+.set-profile.avatar-uploading .set-avatar .set-avatar-upload {
+  animation: avatar-uploading 0.9s ease-in-out infinite;
+}
+
+@keyframes avatar-uploading {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+
 .profile-editor {
   display: grid;
   grid-template-rows: 0fr;

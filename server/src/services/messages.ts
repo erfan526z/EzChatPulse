@@ -9,6 +9,8 @@ export interface MessageDTO {
   id: number;
   chatId: number;
   senderId: number;
+  /** the sender's display name — survives them leaving the group */
+  senderName: string;
   kind: 'text' | 'image' | 'file';
   text: string | null;
   file: FileDTO | null;
@@ -22,6 +24,7 @@ export interface MessageRow {
   id: number;
   chat_id: number;
   sender_id: number;
+  sender_name: string | null;
   kind: 'text' | 'image' | 'file';
   text: string | null;
   reply_to: number | null;
@@ -35,11 +38,12 @@ export interface MessageRow {
 }
 
 const MESSAGE_SELECT = `
-  SELECT m.id, m.chat_id, m.sender_id, m.kind, m.text, m.reply_to, m.created_at,
-         m.edited_at, m.deleted_at,
+  SELECT m.id, m.chat_id, m.sender_id, u.display_name AS sender_name,
+         m.kind, m.text, m.reply_to, m.created_at, m.edited_at, m.deleted_at,
          f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size
   FROM messages m
   LEFT JOIN files f ON f.id = m.file_id
+  LEFT JOIN users u ON u.id = m.sender_id
 `;
 
 export function messageRowToDTO(row: MessageRow): MessageDTO {
@@ -47,6 +51,7 @@ export function messageRowToDTO(row: MessageRow): MessageDTO {
     id: row.id,
     chatId: row.chat_id,
     senderId: row.sender_id,
+    senderName: row.sender_name ?? '',
     kind: row.kind,
     text: row.text,
     replyTo: row.reply_to,
