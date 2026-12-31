@@ -553,3 +553,12 @@ user, so the same account's other sessions saw nothing until reopening the chat
 — now only the originating socket is skipped. UI: Email row sub = address only,
 `.set-hint` outside a card aligns with the cards, **Copy text** in the message
 menu (clipboard API + fallback). Unknown paths (e.g. /qwerty) now 302 → `/`.
+
+**31 Dec — three from the follow-up list (#3 chip, #4 caption dialog, #9 admin gate)**:
+the selected theme chip showed a 1px band of the wrong gradient colour on its
+edge — background-origin defaults to padding-box while the clip is border-box,
+so the accent gradient tiled into the transparent 1px border; fixed with
+`background-origin: border-box` (measured at 4x: indigo band gone). Files now
+open a caption dialog before upload. `/admin` is no longer public: only an admin
+session cookie (set at login, refreshed per request, bumped-version aware) gets
+the page; no in-page login form.

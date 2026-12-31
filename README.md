@@ -27,7 +27,9 @@ Installable as a web app (PWA) on desktop and Android.
 - Thumbnails (512 px WebP) for bubbles, the original on click
 - Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
 - Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
-- Drag & drop a file onto a conversation to send it
+- Sending a file or image opens a dialog first: preview, optional caption, Send
+  (Enter sends, Shift+Enter breaks the line, Escape cancels without sending)
+- Drag & drop a file onto a conversation (same caption dialog)
 
 **Notifications & app**
 - Tab-alive notifications: an OS notification when you are not looking at that chat,
@@ -120,6 +122,7 @@ What the app does by default, and what it lets you turn on:
 | Verified-only mode | admin toggle: unverified accounts can read but not send (`EMAIL_NOT_VERIFIED`) |
 | Files | content-addressed, access checked against chat membership — no public URLs |
 | Deletion | delete-for-everyone is a soft delete (row retained, hidden everywhere); admins can purge after N days |
+| Admin console | `/admin` is served only to a browser with a valid admin session cookie (HttpOnly, SameSite=Lax, 7d, set at admin login and refreshed per request); everyone else is redirected to the app |
 | Headers | `Content-Security-Policy` (self only; images/media from `blob:`, icons `data:`), HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`; `X-Powered-By` removed |
 | WebSocket | client frames capped at 64 KiB; auth handshake before any event; 30 messages/second per user |
 | Errors | `AppError` → its status; malformed requests → `400` generic; unexpected → `500` generic, no stack traces |
@@ -129,9 +132,13 @@ Not included (deliberate, see [ROADMAP.md](ROADMAP.md)): 2FA, end-to-end encrypt
 
 ## Admin console
 
-`GET /admin` — the console page; every `/api/admin/*` call requires a session for
-a username in `ADMIN_USERNAMES`. The page itself is being gated so visitors
-without an admin session are redirected to the app.
+The console lives at `/admin`, but it is not public: the page is served only to a
+browser holding a valid session for a username in `ADMIN_USERNAMES` (an HttpOnly
+cookie set when an admin signs in from the app, refreshed on each authenticated
+request, and cleared when a non-admin or nobody is signed in). A stranger, or a
+signed-in non-admin, is redirected to the app. The page has no login form of its
+own — sign in as an admin in the app, then open `/admin`. Every `/api/admin/*`
+call still requires the admin bearer token on its own.
 
 - **Stats**: users, chats, messages, files, retained deleted messages, DB size, uptime,
   live connections, captcha failures/solves, verified/pending email counts
@@ -182,8 +189,8 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 161 integration tests (real HTTP + WS + in-memory DB)
-npm run ui:check               # 115 browser invariants (Playwright, against the dev stack)
+npm test                       # 163 integration tests (real HTTP + WS + in-memory DB)
+npm run ui:check               # 117 browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages
 npm run smoke                  # full auth flow against the live server
