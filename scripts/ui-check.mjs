@@ -14,6 +14,7 @@
  * geometry was asserted.
  */
 import { createRequire } from 'node:module';
+import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -308,8 +309,8 @@ const openChat = async (page, name) => {
     return {
       navItem: [...document.querySelectorAll('.set-nav-item')].some((n) => /Notifications/.test(n.textContent || '')),
       rows: sec.querySelectorAll('.set-row').length,
-      switches: sec.querySelectorAll('.set-switch').length,
-      chips: [...sec.querySelectorAll('.set-chip')].map((c) => c.textContent),
+      switches: sec.querySelectorAll('.set-switch:not(#set-push)').length,
+      chips: [...sec.querySelectorAll('[data-sound]')].map((c) => c.textContent),
     };
   });
   check('settings has a Notifications section with its nav entry', Boolean(section?.navItem), JSON.stringify(section));
@@ -329,7 +330,7 @@ const openChat = async (page, name) => {
   const afterOff = await page.evaluate(() => {
     const sec = document.querySelector('#set-notifications');
     const switches = [...sec.querySelectorAll('.set-switch')];
-    const chips = [...sec.querySelectorAll('.set-chip')];
+    const chips = [...sec.querySelectorAll('[data-sound]')];
     return {
       enabled: JSON.parse(localStorage.getItem('chatpulse.notify.v1') || '{}').enabled,
       textDisabled: switches[1].disabled,
@@ -349,6 +350,138 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── offline notifications: real worker, simulated browser enrollment and mail settings ──
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['notifications'], { origin: BASE });
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  const settings = {
+    digest: 'off', mailAvailable: true, emailVerified: true,
+    pushPublicKey: createECDH('prime256v1').generateKeys().toString('base64url'),
+  };
+  const sub = {
+    endpoint: 'https://fcm.googleapis.com/wp/synthetic-ui-check',
+    keys: { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') },
+  };
+  const changes = [];
+  await page.route('**/api/notifications**', async route => {
+    const req = route.request();
+    if (req.url().endsWith('/push')) {
+      changes.push([req.method(), req.postDataJSON().endpoint === sub.endpoint]);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (req.url().endsWith('/digest')) settings.digest = req.postDataJSON().digest;
+    await route.fulfill({ json: settings });
+  });
+  await page.evaluate(data => {
+    let active = null;
+    PushManager.prototype.getSubscription = async () => active;
+    PushManager.prototype.subscribe = async options => {
+      if (!options.userVisibleOnly || options.applicationServerKey?.length !== 65) throw new Error('Bad VAPID key');
+      active = { ...data, toJSON: () => data, unsubscribe: async () => { active = null; return true; } };
+      return active;
+    };
+  }, sub);
+  await page.click('#btn-me');
+  const panel = page.locator('#set-offline-notifications');
+  await panel.waitFor({ state: 'visible' });
+  const push = page.locator('#set-push');
+  check('background push is opt-in and needs notification permission and the master switch',
+    await push.isDisabled() && await push.getAttribute('aria-checked') === 'false');
+  check('email digest starts off and can be set independently',
+    await panel.locator('[data-digest=off]').getAttribute('aria-pressed') === 'true' &&
+    await panel.locator('[data-digest=hourly]').isEnabled());
+  for (const cadence of ['hourly', 'daily', 'off']) {
+    await panel.locator(`[data-digest=${cadence}]`).click();
+    await page.waitForSelector(`[data-digest=${cadence}][aria-pressed=true]`);
+    check(`saves the ${cadence} email digest choice`, settings.digest === cadence);
+  }
+  check('offline notification controls fit a phone', await panel.evaluate(p =>
+    p.scrollWidth <= p.clientWidth + 1 && p.getBoundingClientRect().right <= innerWidth));
+  const master = page.locator('#set-notifications .set-switch').first();
+  await master.click();
+  await page.click('[data-sound=silent]');
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  check('only an explicit gesture registers this push device', JSON.stringify(changes) === '[["PUT",true]]');
+
+  const worker = ctx.serviceWorkers().find(w => w.url().endsWith('/sw.js'));
+  const show = async (device, count) => worker.evaluate(async payload => {
+    await self.showPush({ json: () => payload });
+    return (await self.registration.getNotifications({ tag: `chat-${payload.chatId}` }))
+      .map(n => [n.title, n.body, n.silent, n.data.chatId]);
+  }, { device, count, chatId: 911, text: 'do not reveal' });
+  check('a push for another device is ignored', (await show('another-device', 1)).length === 0);
+  // Dispatch a real browser push event without contacting a push provider.
+  const cdp = await ctx.newCDPSession(page);
+  const registration = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('No service worker registration')), 5000);
+    cdp.on('ServiceWorker.workerRegistrationUpdated', event => {
+      const reg = event.registrations.find(r => r.scopeURL === new URL('/', BASE).href && !r.isDeleted);
+      if (reg) { clearTimeout(timer); resolve(reg.registrationId); }
+    });
+  });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', {
+    origin: new URL(BASE).origin, registrationId: await registration,
+    data: JSON.stringify({ device: sub.keys.p256dh, chatId: 911, count: 1, text: 'do not reveal' }),
+  });
+  const first = await worker.evaluate(async () => {
+    const deadline = Date.now() + 3000;
+    do {
+      const list = await self.registration.getNotifications({ tag: 'chat-911' });
+      if (list.length) return list.map(n => [n.title, n.body, n.silent, n.data.chatId]);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    return [];
+  });
+  await cdp.detach();
+  check('offline push hides content, follows silent mode and carries the click target',
+    JSON.stringify(first) === '[["EzChatPulse","1 new message",true,911]]', JSON.stringify(first));
+  const second = await show(sub.keys.p256dh, 2);
+  check('the worker merges bursts into one count per chat',
+    second.length === 1 && second[0][1] === '3 new messages', JSON.stringify(second));
+  const revoked = page.waitForResponse(r => r.url().endsWith('/notifications/push') && r.request().method() === 'DELETE');
+  await master.click();
+  await revoked;
+  check('master off unregisters the device and blocks late deliveries',
+    (await show(sub.keys.p256dh, 1)).length === 0 && await push.isDisabled() && changes.at(-1)?.[0] === 'DELETE');
+
+  await master.click();
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  await page.evaluate(async () => {
+    const { syncPush } = await import('/src/push.ts');
+    await syncPush(-1, true);
+  });
+  check('another account cannot inherit an opted-in browser subscription',
+    !(await page.evaluate(() => caches.has('chatpulse-push-v1'))) && changes.at(-1)?.[0] === 'DELETE');
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  settings.emailVerified = false;
+  settings.pushPublicKey = null;
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  check('missing server push configuration and unverified email disable only the affected choices',
+    await push.isDisabled() && await panel.locator('[data-digest=daily]').isDisabled() && await master.isEnabled());
+  check('no JS errors (offline notifications)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── an older server still supports local notifications ───────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['notifications'], { origin: BASE });
+  await page.route('**/api/notifications', route => route.fulfill({ status: 404 }));
+  const old = page.waitForResponse(r => r.url().endsWith('/api/notifications'));
+  await page.click('#btn-me');
+  await old;
+  await page.locator('#set-notifications .set-switch').first().click();
+  await page.waitForSelector('#set-notifications .set-switch.on');
+  check('a server without the offline API still offers live alerts',
+    await page.locator('#set-offline-notifications').isHidden() && !errors.length, errors.join(' | '));
+  await ctx.close();
+}
 
 
 // ── late thumbnails must not strand the list above the newest message ──────

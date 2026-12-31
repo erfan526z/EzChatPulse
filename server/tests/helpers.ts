@@ -8,6 +8,7 @@ import authRoutes from '../src/api/auth_routes.js';
 import userRoutes from '../src/api/user_routes.js';
 import chatRoutes from '../src/api/chat_routes.js';
 import fileRoutes from '../src/api/file_routes.js';
+import notificationRoutes from '../src/api/notification_routes.js';
 import adminRoutes from '../src/api/admin_routes.js';
 import captchaRoutes from '../src/api/captcha_routes.js';
 import { handleConnection } from '../src/ws/handler.js';
@@ -41,6 +42,7 @@ export function createTestContext(): Promise<TestContext> {
   app.use('/api', authRoutes);
   app.use('/api', chatRoutes);
   app.use('/api', fileRoutes);
+  app.use('/api/notifications', notificationRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/captcha', captchaRoutes);
   app.use('/api/admin', adminRoutes);

@@ -5,7 +5,7 @@ import { avatarEl } from './format';
 import { openSettings } from './settings';
 import { openCreateGroupModal } from './group';
 import { confirmDialog } from './toast';
-import { setToken } from '../api';
+import { logout as signOut } from '../push';
 
 /**
  * The navigation drawer: identity at the top, actions below, a back button and
@@ -131,8 +131,7 @@ export function openDrawer(host: HTMLElement): void {
     const ok = await confirmDialog('Log out?', 'You will need your password to sign back in.', 'Log out');
     if (!ok) return;
     closeDrawer();
-    setToken(null);
-    location.reload();
+    await signOut();
   });
   foot.appendChild(logout);
 

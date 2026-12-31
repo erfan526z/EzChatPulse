@@ -1,13 +1,5 @@
-/* Service worker: everything notification-related that has to outlive a render.
- *
- * Deliberately small. The page decides WHEN to notify (it has the socket, the
- * active chat and the settings); the worker only has to survive the click.
- *
- * Why a worker at all, when no push is involved: Chrome on Android refuses
- * `new Notification()` from a page and only accepts
- * `registration.showNotification()`. Routing both platforms through the worker
- * keeps one code path.
- */
+/* Live tabs use registration.showNotification(). Offline deliveries get a
+ * count-only encrypted push. Both paths use the same chat tags and click handler. */
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -17,8 +9,35 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(self.clients.claim());
 });
 
+function positiveInt(value) {
+  return Number.isSafeInteger(value) && value > 0;
+}
+
+async function showPush(payload) {
+  let notice;
+  try { notice = payload?.json(); } catch { return; }
+  if (!positiveInt(notice?.chatId) || !positiveInt(notice.count) || !notice.device) return;
+  const consent = await caches.match('/.chatpulse-push', { cacheName: 'chatpulse-push-v1' });
+  if (!consent) return;
+  const binding = await consent.json();
+  if (binding.device !== notice.device) return;
+  const tag = `chat-${notice.chatId}`;
+  const prior = await self.registration.getNotifications?.({ tag }).catch(() => []);
+  const old = prior?.[0]?.data?.count;
+  const count = notice.count + (positiveInt(old) ? old : 0);
+  await self.registration.showNotification('EzChatPulse', {
+    body: `${count} new message${count === 1 ? '' : 's'}`,
+    tag, renotify: true, silent: binding.silent !== false,
+    icon: '/notify-icon.png', badge: '/notify-badge.png',
+    data: { chatId: notice.chatId, count },
+  });
+}
+
+self.addEventListener('push', event => event.waitUntil(showPush(event.data)));
+
 self.addEventListener('notificationclick', (event) => {
   const data = (event.notification && event.notification.data) || {};
+  const chatId = positiveInt(data.chatId) ? data.chatId : null;
   event.notification.close();
 
   event.waitUntil(
@@ -27,20 +46,21 @@ self.addEventListener('notificationclick', (event) => {
 
       // prefer a tab that is already on the app: focus it and tell it which chat
       for (const client of all) {
-        if (!('focus' in client)) continue;
-        await client.focus();
-        client.postMessage({ t: 'notif.open', chatId: data.chatId ?? null });
+        const url = new URL(client.url);
+        if (url.origin !== self.location.origin || url.pathname !== '/' || !('focus' in client)) continue;
+        try { await client.focus(); } catch { continue; }
+        client.postMessage({ t: 'notif.open', chatId });
         return;
       }
 
       // otherwise open one, remembering the chat in the query string
-      const url = data.chatId != null ? `/?open=${encodeURIComponent(data.chatId)}` : '/';
+      const url = chatId ? `/?open=${chatId}` : '/';
       await self.clients.openWindow(url);
     })(),
   );
 });
 
-/* A pass-through fetch handler. Nothing is cached: the app is network-first by
+/* A pass-through fetch handler. No responses are cached: the app is network-first by
  * design (a stale shell would be worse than a reload). Chrome's install
  * criteria want a fetch handler to exist, and this is the honest one —
  * the browser handles every request exactly as it would without a worker. */

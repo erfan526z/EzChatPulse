@@ -3,6 +3,7 @@ import path from 'node:path';
 import Database from 'better-sqlite3';
 import { config } from './config.js';
 import { isAnimatedPng } from './services/apng.js';
+import { installNotifications } from './services/notification-schema.js';
 
 export type Db = Database.Database;
 
@@ -220,6 +221,7 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
       })();
     },
   },
+  { version: 18, up: installNotifications },
 ];
 
 export function runMigrations(db: Db): void {

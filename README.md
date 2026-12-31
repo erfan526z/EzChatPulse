@@ -40,6 +40,9 @@ Installable as a web app (PWA) on desktop and Android.
 - Tab-alive notifications: an OS notification when you are not looking at that chat,
   merged per chat into "n new messages", closed when you open it, unread badge,
   Silent / System / Tab sound, a Notifications card in settings
+- [Background notifications](docs/notifications.md): optional Web Push on this device
+  and hourly or daily email digests for unread messages missed while offline.
+  Both are off by default and contain counts only.
 - Installable PWA: manifest, maskable icons, service worker (theme-aware window colour)
 - Group info and profile screens share one layout: right column on wide, full screen on phone
 
@@ -47,7 +50,7 @@ Installable as a web app (PWA) on desktop and Android.
 - Admin console: live stats, user management, password resets, registration kill-switch,
   soft-delete purging, and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
-- Migrations applied automatically on boot (`schema_migrations`, currently v17)
+- Migrations applied automatically on boot (`schema_migrations`, currently v18)
 
 **Security** (see [Security model](#security-model))
 - Password hashing (bcrypt), JWT sessions, per-IP rate limits on auth, per-user limits on sends
@@ -109,8 +112,10 @@ All via env vars (defaults in parentheses):
 | `BACKUP_INTERVAL_HOURS` | `24` | automatic backup cadence (`0` disables) |
 | `BACKUP_KEEP` | `5` | how many backups to keep before pruning |
 | `MAIL_ENABLED` | `1` | master switch for outbound email |
-| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification / reset mail |
+| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification, reset and digest mail |
 | `MAIL_FROM` | `EzChatPulse <noreply@example.com>` | sender address (must be on a domain verified with your mail provider) |
+| `VAPID_PRIVATE_KEY` | *(empty)* | stable private signing key, base64url; see [setup](docs/notifications.md) |
+| `VAPID_SUBJECT` | *(empty)* | `mailto:` or HTTPS contact for the push provider |
 | `APP_URL` | `https://localhost:8443` | public origin used in email links |
 | `CERT_PATH` / `KEY_PATH` | `certs/cert.pem`, `certs/key.pem` | TLS material |
 
@@ -197,8 +202,8 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 167 integration tests (real HTTP + WS + in-memory DB)
-npm run ui:check               # 119 browser invariants (Playwright, against the dev stack)
+npm test                       # integration tests (real HTTP + WS + in-memory DB)
+npm run ui:check               # browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages
 npm run smoke                  # full auth flow against the live server

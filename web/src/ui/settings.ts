@@ -1,4 +1,6 @@
 import { api, setToken } from '../api';
+import { logout, syncPush } from '../push';
+import { offlineNotifications } from './offline-notifications';
 import { icon, setIcon, setIconLabel } from './icons';
 import {
   notifyPrefs,
@@ -603,7 +605,10 @@ export function openSettings(): void {
     try {
       const updated = await api.updateMe({ currentPassword: current, newPassword: next });
       // the server rotated the session version; keep this device signed in
-      if (updated?.token) setToken(updated.token);
+      if (updated?.token) {
+        setToken(updated.token);
+        void syncPush(session!.user.id, notifyPrefs().enabled).catch(() => {});
+      }
       toast('Password changed — other devices were signed out', 'info');
       pwNew.querySelector<HTMLInputElement>('#set-pw-new')!.value = '';
       pwConfirm.querySelector<HTMLInputElement>('#set-pw-confirm')!.value = '';
@@ -619,9 +624,10 @@ export function openSettings(): void {
   (pwBody.firstElementChild as HTMLElement).append(pwCurrent, pwNew, pwConfirm, pwSave);
   const pwRow = navRow('Change password', 'At least 8 characters', () => toggleExpando(pwRow.row, pwBody));
 
-  // ── notifications: for the "tab is alive" case only ────────────────────
+  // ── notifications ─────────────────────────────────────────────────────
   const notificationsSection = el('section');
   notificationsSection.id = 'set-notifications';
+  const offline = offlineNotifications(session.user.id, { card, row, toggle });
 
   const notifyHint = el('div', 'set-hint', '');
   const masterToggle = toggle(notifyPrefs().enabled, (next) => {
@@ -641,6 +647,8 @@ export function openSettings(): void {
     setNotifyPrefs({ showText: next });
     paintNotify();
   });
+  masterToggle.setAttribute('aria-label', 'Notifications on this device');
+  textToggle.setAttribute('aria-label', 'Show message text');
 
   const soundLabel: Record<SoundMode, string> = { silent: 'Silent', os: 'System', tab: 'Tab' };
   const soundChips = el('div', 'set-chips');
@@ -682,9 +690,10 @@ export function openSettings(): void {
         : permission === 'unsupported'
           ? 'This browser has no notification support.'
           : prefs.enabled
-            ? 'Shown when the tab is open and you are on another conversation.'
+            ? 'Live alerts appear when you’re away from a conversation.'
             : '';
     notifyHint.style.display = notifyHint.textContent ? '' : 'none';
+    offline.paint();
   }
 
   paintNotify();
@@ -692,11 +701,12 @@ export function openSettings(): void {
   notificationsSection.append(
     groupTitle('Notifications'),
     card(
-      row('Notifications', 'While the tab is open', masterToggle),
+      row('Notifications', 'On this device', masterToggle),
       row('Show message text', 'Off: always "n new messages"', textToggle),
       row('Sound', undefined, soundChips),
     ),
     notifyHint,
+    offline.root,
   );
 
   // ── log out: last row of the account card ─────────────────────────────
@@ -707,8 +717,7 @@ export function openSettings(): void {
   logoutRow.append(icon('leave'), logoutText);
   logoutRow.addEventListener('click', () => {
     closeCurrent?.();
-    setToken(null);
-    location.reload();
+    void logout();
   });
 
   accountSection.append(

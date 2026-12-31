@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { readVapid, type Vapid } from './services/web-push.js';
 
 export interface Config {
   port: number;
@@ -31,6 +32,7 @@ export interface Config {
   appUrl: string;
   /** Master switch for outbound mail. */
   mailEnabled: boolean;
+  vapid: Vapid | null;
 }
 
 // Assumes the server is launched from the server/ directory (npm -w server does this).
@@ -81,6 +83,7 @@ export const config: Config = (() => {
     mailFrom: process.env.MAIL_FROM ?? 'EzChatPulse <noreply@example.com>',
     appUrl: (process.env.APP_URL ?? 'http://localhost:8443').replace(/\/+$/, ''),
     mailEnabled: (process.env.MAIL_ENABLED ?? '1') === '1',
+    vapid: readVapid(process.env.VAPID_PRIVATE_KEY, process.env.VAPID_SUBJECT),
   };
 })();
 

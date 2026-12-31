@@ -1,6 +1,7 @@
 import './tokens.css';
 import './styles.css';
 import { api, getToken, setToken } from './api';
+import { disablePush } from './push';
 import { store } from './store';
 import { socket } from './ws';
 import { closeActiveChat, refreshChats, openChat } from './actions';
@@ -44,13 +45,13 @@ async function enterApp(): Promise<void> {
   // a notification click that had to open a fresh tab carries the chat id in
   // the query string; a click on an already-open tab arrives as an event
   const wanted = Number(new URLSearchParams(location.search).get('open'));
-  if (Number.isFinite(wanted) && wanted > 0) {
+  if (Number.isSafeInteger(wanted) && wanted > 0) {
     history.replaceState(null, '', location.pathname);
-    void openChat(wanted);
+    if (store.state.chats.has(wanted)) void openChat(wanted);
   }
   window.addEventListener('chatpulse:open-chat', (event) => {
     const chatId = (event as CustomEvent<{ chatId: number }>).detail?.chatId;
-    if (chatId) void openChat(chatId);
+    if (store.state.chats.has(chatId)) void openChat(chatId);
   });
   // coming back to the tab means the open conversation is read
   document.addEventListener('visibilitychange', () => {
@@ -97,6 +98,7 @@ async function boot(): Promise<void> {
 
   const token = getToken();
   if (!token) {
+    void disablePush().catch(() => {});
     showLogin();
     return;
   }
@@ -107,6 +109,7 @@ async function boot(): Promise<void> {
     store.setRequireVerifiedEmail(Boolean(requireVerifiedEmail));
     await enterApp();
   } catch {
+    void disablePush().catch(() => {});
     setToken(null);
     showLogin();
   }

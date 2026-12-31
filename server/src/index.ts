@@ -11,11 +11,13 @@ import authRoutes from './api/auth_routes.js';
 import userRoutes from './api/user_routes.js';
 import chatRoutes from './api/chat_routes.js';
 import fileRoutes from './api/file_routes.js';
+import notificationRoutes from './api/notification_routes.js';
 import adminRoutes from './api/admin_routes.js';
 import captchaRoutes from './api/captcha_routes.js';
 import { handleConnection } from './ws/handler.js';
 import { flushAll } from './presence.js';
 import { startBackupSchedule } from './services/backup.js';
+import { startNotificationDelivery } from './services/offline-notifications.js';
 import { verifyEmailToken } from './services/verification.js';
 import { resetPageHandler } from './pages/reset.js';
 import { adminPageHandler } from './pages/admin.js';
@@ -44,6 +46,7 @@ app.get('/api/health', (_req, res) => {
 app.use('/api', authRoutes);
 app.use('/api', chatRoutes);
 app.use('/api', fileRoutes);
+app.use('/api/notifications', notificationRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/captcha', captchaRoutes);
 app.use('/api/admin', adminRoutes);
@@ -145,8 +148,10 @@ const server = https.createServer(
 const wss = new WebSocketServer({ server, path: '/ws', maxPayload: 64 * 1024 });
 wss.on('connection', (ws: WebSocket) => handleConnection(ws));
 
+let stopNotifications: (() => void) | undefined;
 server.listen(config.port, config.host, () => {
   const db = getDb(); // open the database at startup so failures surface immediately
+  stopNotifications = startNotificationDelivery(db);
   console.log(`ezchatpulse server listening on https://${config.host}:${config.port}`);
   console.log(`  ws endpoint:   wss://localhost:${config.port}/ws`);
   console.log(`  health check:  https://localhost:${config.port}/api/health`);
@@ -163,6 +168,7 @@ server.listen(config.port, config.host, () => {
 // Graceful shutdown: flush pending last_seen writes
 process.on('SIGTERM', () => {
   console.log('SIGTERM received, shutting down...');
+  stopNotifications?.();
   flushAll();
   server.close(() => process.exit(0));
   setTimeout(() => process.exit(1), 5000).unref();

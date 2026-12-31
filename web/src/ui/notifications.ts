@@ -1,14 +1,13 @@
 import { store } from '../store';
 import { authedFileUrl } from '../api';
+import { disablePush, syncPush, updatePushSound } from '../push';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 /**
  * Notifications for the "tab is alive" case.
  *
- * No Web Push here: the socket already delivers the message, so the page knows
- * about it and asks the service worker to show an OS notification. That means
- * no VAPID keys, no subscriptions, no server changes — and it stops working the
- * moment the tab is closed, which is the trade we chose.
+ * A live socket handles this path. When there are no live sockets, opted-in
+ * devices instead receive a count-only Web Push in sw.js.
  *
  * Rules (agreed 2026-12-13):
  *  - nothing when the message's chat is the one you are looking at
@@ -53,6 +52,8 @@ export function notifyPrefs(): NotifyPrefs {
 
 export function setNotifyPrefs(patch: Partial<NotifyPrefs>): NotifyPrefs {
   prefs = { ...prefs, ...patch };
+  if (patch.enabled === false) void disablePush().catch(() => {});
+  if (patch.sound) void updatePushSound(patch.sound !== 'os').catch(() => {});
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch {
@@ -266,13 +267,14 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
   const tag = tagFor(chat.id);
 
   // a burst collapses into one notification: count what is already on screen
-  let onScreen = 0;
+  let previous = 0;
   try {
-    onScreen = (await reg.getNotifications({ tag })).length;
+    const [existing] = await reg.getNotifications({ tag });
+    if (existing) previous = existing.data?.count ?? counts.get(chat.id) ?? 1;
   } catch {
-    onScreen = counts.has(chat.id) ? 1 : 0;
+    previous = counts.get(chat.id) ?? 0;
   }
-  const count = onScreen > 0 ? (counts.get(chat.id) ?? 1) + 1 : 1;
+  const count = previous + 1;
   counts.set(chat.id, count);
 
   const sender = senderOf(chat, msg);
@@ -296,8 +298,8 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
       silent: prefs.sound !== 'os',
       icon: iconUrl,
       // not in every lib.dom yet; Chrome/Firefox accept it, others ignore it
-      badges: [FALLBACK_BADGE],
-      data: { chatId: chat.id },
+      badge: FALLBACK_BADGE,
+      data: { chatId: chat.id, count },
     } as NotificationOptions & { renotify?: boolean };
     await reg.showNotification(title, options);
   } catch {
@@ -332,7 +334,9 @@ export function initNotifications(): void {
   if (started) return;
   started = true;
 
-  void ensureNotifications();
+  const userId = store.state.session?.user.id;
+  if (userId) void ensureNotifications().then(() =>
+    syncPush(userId, prefs.enabled && notifyPermission() === 'granted')).catch(() => {});
 
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('chatpulse-notify');

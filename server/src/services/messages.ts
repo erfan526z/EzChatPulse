@@ -2,6 +2,7 @@ import type { Db } from '../db.js';
 import { BadRequest, Forbidden, NotFound } from '../errors.js';
 import { assertMember, isAdmin } from './membership.js';
 import { fileDTO, type FileDTO } from './files.js';
+import { queueOffline } from './offline-notifications.js';
 
 export type { FileDTO };
 
@@ -133,11 +134,15 @@ export function sendMessage(db: Db, senderId: number, chatId: number, input: Sen
   }
 
   const now = Date.now();
-  const info = db
-    .prepare('INSERT INTO messages (chat_id, sender_id, kind, text, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(chatId, senderId, kind, text || null, fileId, replyTo, now);
-
-  const msg = getMessage(db, Number(info.lastInsertRowid))!;
+  const id = db.transaction(() => {
+    const info = db
+      .prepare('INSERT INTO messages (chat_id, sender_id, kind, text, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(chatId, senderId, kind, text || null, fileId, replyTo, now);
+    const messageId = Number(info.lastInsertRowid);
+    queueOffline(db, chatId, senderId, messageId, now);
+    return messageId;
+  })();
+  const msg = getMessage(db, id)!;
   return { tempId: String(input.tempId ?? ''), msg };
 }
 

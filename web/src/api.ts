@@ -104,6 +104,14 @@ export interface CaptchaAnswer {
   answer: string;
 }
 
+export type Digest = 'off' | 'hourly' | 'daily';
+export interface NotificationSettings {
+  pushPublicKey: string | null;
+  mailAvailable: boolean;
+  emailVerified: boolean;
+  digest: Digest;
+}
+
 export const api = {
   captcha: () => request<CaptchaChallenge>('/api/captcha'),
   registrationPolicy: () => request<{ open: boolean; emailRequired: boolean }>('/api/registration-policy'),
@@ -145,6 +153,17 @@ export const api = {
       }),
     }),
   me: () => request<{ user: UserDTO; requireVerifiedEmail?: boolean }>('/api/me'),
+  notifications: () => request<NotificationSettings>('/api/notifications'),
+  digest: (digest: Digest) => request<NotificationSettings>('/api/notifications/digest', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }),
+  }),
+  subscribePush: (sub: PushSubscription) => request<{ ok: boolean }>('/api/notifications/push', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub.toJSON()),
+  }),
+  unsubscribePush: (endpoint: string) => request<{ ok: boolean }>('/api/notifications/push', {
+    method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint }),
+    keepalive: true, signal: AbortSignal.timeout(3000),
+  }),
   resendVerification: () =>
     request<{ sent: boolean; to?: string; error?: string }>('/api/me/verify-email', {
       method: 'POST',
