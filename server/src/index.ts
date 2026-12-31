@@ -18,6 +18,7 @@ import { flushAll } from './presence.js';
 import { startBackupSchedule } from './services/backup.js';
 import { verifyEmailToken } from './services/verification.js';
 import { resetPageHandler } from './pages/reset.js';
+import { adminPageHandler } from './pages/admin.js';
 import { mountWebClient } from './static.js';
 import { noStoreApi } from './api-cache.js';
 import { gzipJson } from './api-compress.js';
@@ -47,11 +48,9 @@ app.use('/api/users', userRoutes);
 app.use('/api/captcha', captchaRoutes);
 app.use('/api/admin', adminRoutes);
 
-// Admin console (hidden from normal users; only admins can authenticate)
-const adminPage = path.resolve(import.meta.dirname, '../admin-page.html');
-app.get('/admin', (_req, res) => {
-  res.sendFile(adminPage);
-});
+// Admin console: served only to a browser with a valid admin session cookie;
+// anyone else is redirected to the app (see pages/admin.ts).
+app.get('/admin', adminPageHandler);
 
 /**
  * Email verification landing page (S1). Email clients open this directly, so it

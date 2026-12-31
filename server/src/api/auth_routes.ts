@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import { getDb, getSetting } from '../db.js';
-import { register, login, requireAuth, getUserById, getPrivateUser, updateDisplayName, changePassword, setEmail, setBio, setAvatar, setAccent } from '../auth.js';
+import { register, login, requireAuth, getUserById, getPrivateUser, updateDisplayName, changePassword, setEmail, setBio, setAvatar, setAccent, setAdminCookie, clearAdminCookie } from '../auth.js';
 import { isOnline, broadcastUserUpdate } from '../ws/hub.js';
 import { rateLimit } from '../rate-limit.js';
-import { config } from '../config.js';
+import { config, isAdminUsername } from '../config.js';
 import { BadRequest } from '../errors.js';
 import { createChallenge, verifyChallenge } from '../services/captcha.js';
 import { sendVerificationEmail, requireVerifiedEmailSetting } from '../services/verification.js';
@@ -181,6 +181,10 @@ router.post('/login', authLimiter, wrap(async (req, res) => {
     const result = login(db, username, password);
     loginFailures.delete(key);
     cooldowns.delete(key);
+    // the /admin gate cookie: set for admins, and cleared for anyone else who
+    // signs in on this browser so a previous admin session does not linger
+    if (isAdminUsername(result.user.username)) setAdminCookie(res, result.token);
+    else clearAdminCookie(res);
     res.json({ ...result, user: { ...result.user, online: isOnline(result.user.id) } });
   } catch (err) {
     const count = recordFailure(key);

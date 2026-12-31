@@ -1,7 +1,7 @@
 import bcrypt from 'bcryptjs';
 import jwt from 'jsonwebtoken';
 import type { Request, Response, NextFunction } from 'express';
-import { config } from './config.js';
+import { config, isAdminUsername } from './config.js';
 import { getDb, type Db } from './db.js';
 import { BadRequest, Conflict, Unauthorized } from './errors.js';
 import { normaliseAvatar } from './services/avatar.js';
@@ -311,6 +311,60 @@ export function signSession(userId: number, tokenVersion: number): string {
   return jwt.sign({ sub: userId, tv: tokenVersion }, config.jwtSecret, { expiresIn: '7d' });
 }
 
+// ── admin console gate ─────────────────────────────────────────────────
+// The console page itself is only served to a browser that holds a valid
+// session for an ADMIN_USERNAMES account. The app keeps its token in
+// localStorage (sent as `Authorization: Bearer`), which a page GET never
+// carries — so a login of an admin account also sets this HttpOnly cookie,
+// and every authenticated request refreshes it while the account is admin.
+const ADMIN_COOKIE = 'cp_admin';
+const ADMIN_COOKIE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000; // matches the JWT's 7d
+const adminCookieBase = { httpOnly: true, secure: true, sameSite: 'lax' as const, path: '/' };
+
+export function setAdminCookie(res: Response, token: string): void {
+  res.cookie(ADMIN_COOKIE, token, { ...adminCookieBase, maxAge: ADMIN_COOKIE_MAX_AGE_MS });
+}
+
+export function clearAdminCookie(res: Response): void {
+  res.clearCookie(ADMIN_COOKIE, adminCookieBase);
+}
+
+function readCookie(req: Request, name: string): string | null {
+  const header = req.headers.cookie;
+  if (!header) return null;
+  for (const part of header.split(';')) {
+    const i = part.indexOf('=');
+    if (i < 0) continue;
+    if (part.slice(0, i).trim() !== name) continue;
+    try {
+      return decodeURIComponent(part.slice(i + 1).trim());
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+/** Does this request carry a valid admin session cookie? (signature, expiry,
+ * token version — so a revoked session loses it too — and an admin username) */
+export function isAdminSession(req: Request): boolean {
+  const token = readCookie(req, ADMIN_COOKIE);
+  if (!token) return false;
+  try {
+    const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
+    const sub = Number(payload.sub);
+    if (!Number.isInteger(sub)) return false;
+    const claimed = typeof payload.tv === 'number' ? payload.tv : 0;
+    const row = getDb().prepare('SELECT username, token_version FROM users WHERE id = ?').get(sub) as
+      | { username: string; token_version: number }
+      | undefined;
+    if (!row || (row.token_version ?? 0) !== claimed) return false;
+    return isAdminUsername(row.username);
+  } catch {
+    return false;
+  }
+}
+
 // ── Express middleware ─────────────────────────────────────────────────
 export function requireAuth(req: Request, res: Response, next: NextFunction): void {
   const header = req.headers.authorization;
@@ -319,16 +373,21 @@ export function requireAuth(req: Request, res: Response, next: NextFunction): vo
     return;
   }
   try {
-    const payload = jwt.verify(header.slice(7), config.jwtSecret) as jwt.JwtPayload;
+    const token = header.slice(7);
+    const payload = jwt.verify(token, config.jwtSecret) as jwt.JwtPayload;
     const sub = Number(payload.sub);
     if (!Number.isInteger(sub)) throw new Error('invalid sub');
     // tokens issued before v14 carry no version; they count as 0
     const claimed = typeof payload.tv === 'number' ? payload.tv : 0;
-    const row = getDb().prepare('SELECT token_version FROM users WHERE id = ?').get(sub) as
-      | { token_version: number }
+    const row = getDb().prepare('SELECT username, token_version FROM users WHERE id = ?').get(sub) as
+      | { username: string; token_version: number }
       | undefined;
     if (!row) throw new Error('unknown user');
     if ((row.token_version ?? 0) !== claimed) throw new Error('session revoked');
+    // keep the /admin gate cookie in step with the session (an admin logging in
+    // before this cookie existed picks it up on the first authenticated call)
+    if (isAdminUsername(row.username)) setAdminCookie(res, token);
+    else if (readCookie(req, ADMIN_COOKIE)) clearAdminCookie(res);
     req.userId = sub;
     next();
   } catch {

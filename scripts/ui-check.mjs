@@ -591,7 +591,6 @@ const openChat = async (page, name) => {
     !afterCancel.dialog && !afterCancel.hasCancelName && rowsAfterCancel === rowsBeforeCancel,
     JSON.stringify({ ...afterCancel, rowsBeforeCancel, rowsAfterCancel }));
 
-
   // circle rows: group (admin) and person — leave Jack first (private header opens a profile)
   await page.keyboard.press('Escape');
   await page.waitForTimeout(400);
@@ -812,28 +811,41 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
-// ── the admin page: no hints, and it can answer a captcha ────────────────
+// ── the admin console: gated to an admin session, no login form on the page ──
 {
   const API = process.env.API_BASE ?? 'https://localhost:8443';
   const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, ignoreHTTPSErrors: true });
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  const res = await page.goto(`${API}/admin`, { waitUntil: 'domcontentloaded', timeout: 20000 });
-  const admin = await page.evaluate(() => {
-    const captcha = document.querySelector('#a-captcha');
-    return {
-      status: document.title,
-      hasLogin: Boolean(document.querySelector('#login-box')),
-      captchaPresent: Boolean(captcha),
-      captchaHidden: captcha ? captcha.classList.contains('hidden') : null,
-      leaksAllowlist: /ADMIN_USERNAMES/i.test(document.body.innerText),
-      sub: document.querySelector('.sub')?.textContent?.trim() ?? '',
-    };
+
+  // a stranger asking for /admin lands back in the app
+  await page.goto(`${API}/admin`, { waitUntil: 'domcontentloaded', timeout: 20000 });
+  const landed = page.url();
+
+  // an admin session (app login + the gate cookie it sets) opens the console
+  await page.goto(`${API}/`, { waitUntil: 'domcontentloaded' });
+  const loginStatus = await page.evaluate(async () => {
+    const r = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'demo', password: 'demopass123' }),
+    });
+    const b = await r.json();
+    localStorage.setItem('chatpulse.token', b.token);
+    return r.status;
   });
-  check('admin page serves', res?.status() === 200 && admin.hasLogin, admin.sub);
+  const res = await page.goto(`${API}/admin`, { waitUntil: 'networkidle', timeout: 20000 });
+  await page.waitForTimeout(500);
+  const admin = await page.evaluate(() => ({
+    hasLogin: Boolean(document.querySelector('#login-box')),
+    hasApp: Boolean(document.querySelector('#app:not(.hidden)')),
+    leaksAllowlist: /ADMIN_USERNAMES/i.test(document.body.innerText),
+    sub: document.querySelector('.sub')?.textContent?.trim() ?? '',
+  }));
+  check('a stranger at /admin is sent back to the app', landed === `${API}/`, landed);
+  check('an admin session gets the console page', loginStatus === 200 && res?.status() === 200 && admin.hasApp && !admin.hasLogin, JSON.stringify({ loginStatus, status: res?.status(), ...admin }));
   check('admin page does not advertise the admin allowlist', admin.leaksAllowlist === false);
-  check('admin page carries a (hidden) captcha slot for the login ladder', admin.captchaPresent && admin.captchaHidden === true);
   check('no JS errors (admin page)', errors.length === 0, errors.join(' | '));
   await ctx.close();
 }
