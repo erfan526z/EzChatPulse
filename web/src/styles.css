@@ -2866,6 +2866,10 @@ button.set-row {
   }
 }
 
+/* a group member who has left keeps their name, marked as gone */
+.msg-sender.left {
+  font-style: italic;
+}
 
 .profile-editor {
   display: grid;

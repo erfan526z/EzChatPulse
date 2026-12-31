@@ -206,20 +206,23 @@ export function openSettings(): void {
 
   // the picture's own actions, revealed only while editing
   const avatarActions = el('div', 'set-avatar-actions');
-  const pickBtn = el('button', 'set-avatar-btn');
+  // One file input for both pickers, kept OUTSIDE the collapsed actions box and
+  // reachable as <label for> — the browser opens the picker natively, so nothing
+  // depends on a programmatic input.click() (which did nothing on a phone
+  // browser when the input was display:none).
+  const fileInput = el('input', 'visually-hidden');
+  fileInput.type = 'file';
+  fileInput.accept = 'image/*';
+  fileInput.id = 'set-avatar-file';
+  fileInput.tabIndex = -1;
+  const pickBtn = pickLabel(el('label', 'set-avatar-btn'));
   const removeBtn = el('button', 'set-avatar-btn danger');
   setIconLabel(pickBtn, 'edit', 'Edit');
   setIconLabel(removeBtn, 'delete', 'Delete');
-  pickBtn.type = 'button';
   removeBtn.type = 'button';
   avatarActions.append(pickBtn, removeBtn);
-  const fileInput = el('input');
-  fileInput.type = 'file';
-  fileInput.accept = 'image/*';
-  fileInput.hidden = true;
-  avatarActions.appendChild(fileInput);
 
-  profileRow.append(avatarBox, profileText, avatarActions, editSide);
+  profileRow.append(avatarBox, profileText, avatarActions, editSide, fileInput);
 
   // ── rows 2 and 3: the display name and the bio, each with its own Apply ──
   const editor = el('div', 'profile-editor');
@@ -257,6 +260,21 @@ export function openSettings(): void {
   editorInner.append(editRow('Display name', nameInput, nameApply), editRow('Bio', bioInput, bioApply));
   editor.append(editorInner);
   profileSection.append(profileRow, editor);
+
+  /** A <label for> the shared file input, with keyboard activation (a label is
+   *  not a button to the keyboard). */
+  function pickLabel<T extends HTMLElement>(node: T): T {
+    node.setAttribute('for', 'set-avatar-file');
+    node.setAttribute('role', 'button');
+    node.tabIndex = 0;
+    node.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        fileInput.click();
+      }
+    });
+    return node;
+  }
 
   const currentName = (): string => store.state.session?.user.displayName ?? '';
   const currentBio = (): string => store.state.session?.user.bio ?? '';
@@ -303,11 +321,18 @@ export function openSettings(): void {
   });
 
   // ── the picture: replace or remove, from the row itself ─────────────────
-  pickBtn.addEventListener('click', () => fileInput.click());
+  // While the picture is on the wire the row says so (avatar pulses, both
+  // pickers stop responding): a slow upload used to look like a dead button,
+  // so it got tapped again and again.
+  function setUploading(on: boolean): void {
+    profileRow.classList.toggle('avatar-uploading', on);
+    avatarBox.setAttribute('aria-busy', String(on));
+    pickBtn.setAttribute('aria-disabled', String(on));
+  }
   fileInput.addEventListener('change', async () => {
     const file = fileInput.files?.[0];
     if (!file) return;
-    pickBtn.disabled = true;
+    setUploading(true);
     try {
       const uploaded = await api.upload(file);
       const { user } = await api.updateMe({ avatarFileId: uploaded.file.id });
@@ -317,7 +342,7 @@ export function openSettings(): void {
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Upload failed', 'error');
     } finally {
-      pickBtn.disabled = false;
+      setUploading(false);
       fileInput.value = '';
     }
   });
@@ -376,11 +401,10 @@ export function openSettings(): void {
     if (me.avatarUrl) {
       avatarBox.appendChild(avatarEl(me.id, me.displayName, 56, me.avatarUrl));
     } else {
-      const upload = el('button', 'set-avatar-upload');
-      upload.type = 'button';
+      const upload = pickLabel(el('label', 'set-avatar-upload'));
       upload.title = 'Upload a profile picture';
+      upload.setAttribute('aria-label', 'Upload a profile picture');
       upload.appendChild(icon('upload', { size: 26 }));
-      upload.addEventListener('click', () => fileInput.click());
       avatarBox.appendChild(upload);
     }
     avatarBox.appendChild(el('span', `presence-dot ${me.online ? 'online' : ''}`));
