@@ -195,3 +195,31 @@ test('oversized upload is rejected', async () => {
   const res = await fetch(`http://127.0.0.1:${ctx.port}/api/upload`, { method: 'POST', headers: up.headers, body: up.body });
   assert.equal(res.status, 400);
 });
+
+test('two users uploading the same bytes each get their own file row and can send it', async () => {
+  const alice = await registerUser(ctx, 'alice', 'Alice', 'password123');
+  const bob = await registerUser(ctx, 'bob', 'Bob', 'password123');
+  const bytes = Buffer.from('identical picture bytes for both uploaders');
+
+  const up = (token: string): Promise<Response> => {
+    const form = uploadForm(token, 'file', 'same.txt', 'text/plain', bytes);
+    return fetch(`http://127.0.0.1:${ctx.port}/api/upload`, { method: 'POST', body: form.body, headers: form.headers });
+  };
+  const a = (await (await up(alice.token)).json()) as any;
+  const bRes = await up(bob.token);
+  assert.equal(bRes.status, 201);
+  const b = (await bRes.json()) as any;
+
+  assert.notEqual(a.file.id, b.file.id, 'each uploader gets a row of their own');
+  // the blob itself is still shared on disk
+  const paths = ctx.db.prepare('SELECT id, stored_path FROM files ORDER BY id').all() as Array<{ id: number; stored_path: string }>;
+  assert.equal(new Set(paths.map((p) => p.stored_path)).size, 1);
+
+  // Bob can attach his own file id to a message (this used to 403)
+  const chatId = await createPrivateChat(alice.token, bob.user.id);
+  const wsB = await wsConnectAuthed(ctx.port, bob.token);
+  wsB.send(JSON.stringify({ t: 'msg.send', cid: chatId, tempId: 'f1', kind: 'file', fileId: b.file.id }));
+  const ack = await waitForMessage(wsB, (m) => m.t === 'msg.ack' && m.tempId === 'f1');
+  assert.equal(ack.msg.file.id, b.file.id);
+  wsB.close();
+});

@@ -84,8 +84,10 @@ export function storeUpload(
   const name = decodeFilename(file.originalname);
   const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
 
-  const existing = db.prepare('SELECT id, name, mime, size, animated FROM files WHERE sha256 = ?').get(sha256) as
-    | { id: number; name: string; mime: string; size: number; animated: number }
+  const existing = db
+    .prepare('SELECT id, owner_id, name, mime, size, animated, stored_path FROM files WHERE sha256 = ?')
+    .get(sha256) as
+    | { id: number; owner_id: number; name: string; mime: string; size: number; animated: number; stored_path: string }
     | undefined;
   const animated = file.mimetype === 'image/png' && isAnimatedPng(file.buffer) ? 1 : 0;
 
@@ -98,7 +100,25 @@ export function storeUpload(
       fs.rmSync(path.join(path.dirname(path.join(config.uploadsDir, storedPathOf(existing.id))), `${sha256}.thumb.webp`), { force: true });
       return fileDTO({ ...existing, animated: 1 });
     }
-    return fileDTO(existing);
+    if (existing.owner_id === ownerId) return fileDTO(existing);
+    // Same bytes, uploaded by someone else: the blob on disk is shared (that is
+    // the dedupe) but the row belongs to its first uploader. Handing that row
+    // back made the new uploader's send/avatar fail the ownership check ("You
+    // can only use a file you uploaded" / "Cannot attach a file you did not
+    // upload") — e.g. two people sending the same picture. Give them their own
+    // row pointing at the shared blob.
+    const own = db
+      .prepare(
+        'INSERT INTO files (owner_id, name, mime, size, sha256, stored_path, created_at, animated) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      )
+      .run(ownerId, name, file.mimetype, file.size, sha256, existing.stored_path, Date.now(), animated ? 1 : existing.animated);
+    return fileDTO({
+      id: Number(own.lastInsertRowid),
+      name,
+      mime: file.mimetype,
+      size: file.size,
+      animated: animated ? 1 : existing.animated,
+    });
   }
 
   // an animated PNG must keep its frames: never thumbnail it (same as GIF)
