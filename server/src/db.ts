@@ -209,6 +209,17 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
       }
     },
   },
+  {
+    version: 17,
+    up(db) {
+      db.transaction(() => {
+        const files = db.prepare('PRAGMA table_info(files)').all() as { name: string }[];
+        const users = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+        if (!files.some(c => c.name === 'temporary')) db.exec('ALTER TABLE files ADD COLUMN temporary INTEGER NOT NULL DEFAULT 0');
+        if (!users.some(c => c.name === 'quota_bytes')) db.exec('ALTER TABLE users ADD COLUMN quota_bytes INTEGER');
+      })();
+    },
+  },
 ];
 
 export function runMigrations(db: Db): void {

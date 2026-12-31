@@ -1,5 +1,5 @@
 import { store } from './store';
-import { getToken } from './api';
+import { getToken, forgetFile } from './api';
 import { loadChatDetail, resyncAfterReconnect } from './actions';
 import { notifyMessage } from './ui/notifications';
 
@@ -64,6 +64,12 @@ class ChatSocket {
 
       case 'msg.edited':
         store.updateMessage(msg.msg.chatId, msg.msg);
+        break;
+
+      case 'file.expired':
+      case 'file.kept':
+        if (msg.t === 'file.expired') forgetFile(msg.fileId);
+        store.changeFile(msg.fileId, msg.t === 'file.expired');
         break;
 
       case 'msg.deleted':

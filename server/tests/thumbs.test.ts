@@ -294,7 +294,7 @@ test('migration 16 flags an old animated PNG and drops its stale thumbnail', asy
     ctx.db.prepare('UPDATE files SET animated = 0, thumb_path = ?, thumb_size = 12 WHERE id = ?').run(thumbRel, file.id);
 
     // run v16 again on purpose
-    ctx.db.prepare('DELETE FROM schema_migrations WHERE version = 16').run();
+    ctx.db.prepare('DELETE FROM schema_migrations WHERE version >= 16').run();
     runMigrations(ctx.db);
 
     const healed = ctx.db.prepare('SELECT animated, thumb_path, thumb_size FROM files WHERE id = ?').get(file.id) as {

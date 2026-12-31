@@ -25,6 +25,9 @@ Installable as a web app (PWA) on desktop and Android.
 
 **Media & files**
 - Media & file sharing (25 MB cap, content-addressed dedupe, member-gated access)
+- Settings → My cloud: manage kept files, promote temporary uploads, or delete files.
+  The shared temporary pool evicts the oldest uploads first. Messages and captions
+  survive with a “File unavailable” tile. Shared blobs last until their final reference is removed.
 - Thumbnails (512 px WebP) for bubbles, the original on click
 - Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
 - Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
@@ -43,7 +46,7 @@ Installable as a web app (PWA) on desktop and Android.
 - Admin console: live stats, user management, password resets, registration kill-switch,
   soft-delete purging, and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
-- Migrations applied automatically on boot (`schema_migrations`, currently v16)
+- Migrations applied automatically on boot (`schema_migrations`, currently v17)
 
 **Security** (see [Security model](#security-model))
 - Password hashing (bcrypt), JWT sessions, per-IP rate limits on auth, per-user limits on sends
@@ -96,6 +99,9 @@ All via env vars (defaults in parentheses):
 | `DB_PATH` | `<DATA_DIR>/chatpulse.db` | database file |
 | `JWT_SECRET` | auto-generated | persisted in `data/.jwt-secret` (mode 600) |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | upload cap (avatars: 8 MB) |
+| `QUOTA_BYTES` | `536870912` (512 MB) | kept bytes per account; overridden by `users.quota_bytes` |
+| `TEMPORARY_POOL_BYTES` | `1073741824` (1 GB) | server-wide temporary file pool |
+| `TEMPORARY_MAX_BYTES` | `10485760` (10 MB) | cap per temporary file |
 | `AUTH_RATE_PER_MIN` | `10` | auth attempts per IP per minute |
 | `ADMIN_USERNAMES` | *(empty)* | comma-separated usernames allowed into `/admin` |
 | `REGISTRATION_OPEN` | `true` | initial value of the registration kill-switch (the admin panel can change it at runtime) |
@@ -221,7 +227,7 @@ server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload 
                      ├─ services/        messages, chats, files, thumbs, avatar, search,
                      │                   captcha, verification, password-reset, mailer, backup
                      ├─ presence.ts      online registry, debounced last_seen
-                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v16)
+                      └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v17)
                                            │
                                      data/chatpulse.db + data/uploads/ + data/backups/
 ```
@@ -243,7 +249,8 @@ Client → server: `auth {token}`,
 `read {cid, msgId}`, `typing {cid}`.
 
 Server → client: `ready {userId}`, `msg.ack {tempId, msg}`, `msg.new {msg}`,
-`msg.edited`, `msg.deleted`, `typing`, `read`, `presence {userId, online, lastSeenAt?}`,
+`msg.edited`, `msg.deleted`, `file.expired {fileId}`, `file.kept {fileId}`,
+`typing`, `read`, `presence {userId, online, lastSeenAt?}`,
 `user.updated`, `chat.created`, `chat.updated`, `chat.member`, `chat.removed`,
 `chat.deleted`, `error {code, message}`.
 

@@ -12,6 +12,7 @@ import type { UIChat, UIMessage, UserDTO } from '../types';
 
 function previewText(m: UIMessage | null): string {
   if (!m) return 'No messages yet';
+  if (m.fileExpired) return 'File unavailable';
   if (m.kind === 'image') return '📷 Photo';
   if (m.kind === 'file') return `📎 ${m.file?.name ?? 'File'}`;
   return m.text ?? '';

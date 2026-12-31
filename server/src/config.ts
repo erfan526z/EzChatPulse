@@ -14,6 +14,9 @@ export interface Config {
   keyPath: string;
   jwtSecret: string;
   maxUploadBytes: number;
+  quotaBytes: number;
+  temporaryPoolBytes: number;
+  temporaryMaxBytes: number;
   maxWsFrameBytes: number;
   authRatePerMin: number;
   /** Automatic backup cadence in hours (0 disables the schedule). */
@@ -45,6 +48,12 @@ function loadOrCreateJwtSecret(dataDir: string): string {
   return secret;
 }
 
+function byteLimit(key: string, fallback: number): number {
+  const value = Number(process.env[key] ?? fallback);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${key} must be a non-negative integer`);
+  return value;
+}
+
 export const config: Config = (() => {
   const dataDir = path.resolve(process.env.DATA_DIR ?? path.join(serverRoot, '..', 'data'));
   const uploadsDir = path.join(dataDir, 'uploads');
@@ -61,6 +70,9 @@ export const config: Config = (() => {
     keyPath: path.resolve(process.env.KEY_PATH ?? path.join(serverRoot, '..', 'certs', 'key.pem')),
     jwtSecret: loadOrCreateJwtSecret(dataDir),
     maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES ?? 25 * 1024 * 1024),
+    quotaBytes: byteLimit('QUOTA_BYTES', 536870912),
+    temporaryPoolBytes: byteLimit('TEMPORARY_POOL_BYTES', 1073741824),
+    temporaryMaxBytes: byteLimit('TEMPORARY_MAX_BYTES', 10485760),
     maxWsFrameBytes: 64 * 1024,
     authRatePerMin: Number(process.env.AUTH_RATE_PER_MIN ?? 10),
     backupIntervalHours: Number(process.env.BACKUP_INTERVAL_HOURS ?? 24),

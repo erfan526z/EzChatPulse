@@ -45,6 +45,9 @@ export interface FileDTO {
   name: string;
   mime: string;
   size: number;
+  createdAt: number;
+  temporary: boolean;
+  inMessages: boolean;
   url: string;
   /** bubble-sized version (present for image types) */
   thumbUrl?: string;
@@ -59,6 +62,7 @@ export interface MessageDTO {
   kind: 'text' | 'image' | 'file';
   text: string | null;
   file: FileDTO | null;
+  fileExpired?: boolean;
   replyTo: number | null;
   createdAt: number;
   editedAt?: number | null;

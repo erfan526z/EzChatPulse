@@ -10,6 +10,7 @@ import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
 import { closeForChat } from './notifications';
 import { getDraft, setDraft, clearDraft } from './drafts';
+import { unavailableFile } from './library';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 let currentChatId: number | null = null;
@@ -106,6 +107,8 @@ export function mountChatPane(): void {
     }
     if (msg.kind === 'text') {
       content.textContent = msg.text ?? '';
+    } else if (msg.fileExpired) {
+      content.append(unavailableFile());
     } else if (msg.kind === 'image' && msg.file) {
       const img = document.createElement('img');
       img.alt = msg.file.name;
@@ -123,12 +126,6 @@ export function mountChatPane(): void {
           img.title = 'Failed to load image';
         });
       content.appendChild(img);
-      if (msg.text) {
-        const cap = document.createElement('div');
-        cap.className = 'msg-caption';
-        cap.textContent = msg.text;
-        content.appendChild(cap);
-      }
     } else if (msg.file) {
       const row = document.createElement('div');
       row.className = 'file-row';
@@ -161,12 +158,12 @@ export function mountChatPane(): void {
       });
       row.append(meta, dl);
       content.appendChild(row);
-      if (msg.text) {
-        const cap = document.createElement('div');
-        cap.className = 'msg-caption';
-        cap.textContent = msg.text;
-        content.appendChild(cap);
-      }
+    }
+    if (msg.kind !== 'text' && msg.text) {
+      const cap = document.createElement('div');
+      cap.className = 'msg-caption';
+      cap.textContent = msg.text;
+      content.appendChild(cap);
     }
     return content;
   }
@@ -887,6 +884,7 @@ export function mountChatPane(): void {
 
   function previewOf(msg: UIMessage): string {
     if (msg.deletedAt) return 'This message was deleted';
+    if (msg.fileExpired) return 'File unavailable';
     if (msg.kind === 'image') return '[Photo]';
     if (msg.kind === 'file' && msg.file) return `[File: ${msg.file.name}]`;
     return msg.text ?? '';

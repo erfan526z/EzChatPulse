@@ -9,6 +9,7 @@ import {
 } from './notifications';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
+import { openLibrary } from './library';
 import { toast } from './toast';
 import { avatarEl } from './format';
 import { ACCENT_PRESETS, applyAccent, applyTheme, currentTheme, accentPreset, type Theme } from './theme';
@@ -710,7 +711,7 @@ export function openSettings(): void {
 
   accountSection.append(
     groupTitle('Account'),
-    card(emailRow.row, emailBody, pwRow.row, pwBody, logoutRow),
+    card(navRow('My cloud', undefined, openLibrary).row, emailRow.row, emailBody, pwRow.row, pwBody, logoutRow),
   );
 
   scroller.append(profileSection, appearanceSection, notificationsSection, accountSection);
@@ -729,7 +730,7 @@ export function openSettings(): void {
   // screen yet — only real, persisted preferences live here.
 
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !document.querySelector('.library, .modal-overlay.show')) {
       e.stopPropagation();
       close();
     }

@@ -1253,6 +1253,59 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── My cloud: a file shared in chat and uploaded from Settings ────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const name = `library-${Date.now()}.txt`;
+  const file = { name, mimeType: 'text/plain', buffer: Buffer.from(`contents of ${name}`) };
+  await openChat(page, 'Buddy');
+  await page.setInputFiles('#file-input', file);
+  await page.fill('.send-file-caption', `caption ${Date.now()}`);
+  const uploaded = page.waitForResponse(r => r.url().endsWith('/api/upload'));
+  await page.press('.send-file-caption', 'Enter');
+  const { file: sent } = await (await uploaded).json();
+  await page.locator('.msg-row:not(.pending) .file-name').filter({ hasText: name }).waitFor();
+  await page.click('#chat-header .back-btn');
+  await page.click('#btn-me');
+  await page.getByText('My cloud', { exact: true }).click();
+  const row = page.locator(`.library-file[data-file-id="${sent.id}"]`);
+  await row.waitFor();
+  const usage = page.locator('.library-usage progress').first();
+  const before = await usage.evaluate(el => el.value);
+  check('My cloud opens with usage and a shared file', await row.isVisible() && before >= file.buffer.length);
+  const extra = `kept-${name}`;
+  await page.setInputFiles('#library-upload', { ...file, name: extra, buffer: Buffer.from(extra) });
+  const kept = page.locator('.library-file').filter({ hasText: extra });
+  await kept.waitFor();
+  check('library upload is kept and updates usage', await kept.locator('.temporary-chip').count() === 0 &&
+    await usage.evaluate(el => el.value) === before + extra.length);
+  check('cloud list fits a phone', await page.locator('.library .set-scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+  const download = page.waitForEvent('download');
+  await kept.getByRole('button', { name: 'Download' }).click();
+  check('library download keeps its filename', (await download).suggestedFilename() === extra);
+  await kept.getByRole('button', { name: 'Delete' }).click();
+  await page.click('.confirm-delete');
+  await kept.waitFor({ state: 'detached' });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('.modal-overlay.show .confirm-delete');
+  check('Delete asks before removing the file', await row.isVisible());
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal-overlay', { state: 'detached' });
+  check('Escape cancels just the confirmation', await row.isVisible());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.click('.confirm-delete');
+  await row.waitFor({ state: 'detached' });
+  check('Delete removes the row and reduces usage', await usage.evaluate(el => el.value) === before - file.buffer.length);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await openChat(page, 'Buddy');
+  const tile = page.locator('.msg-row .file-unavailable').last();
+  check('attachment disappears from cached history and leaves a generic tile',
+    await tile.textContent() === 'File unavailable' && !(await page.locator('#messages').innerText()).includes(name));
+  check('no JS errors (My cloud)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
 await browser.close();
 console.log(`\n${pass}/${pass + failures.length} UI checks passed`);
 if (failures.length) {

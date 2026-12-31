@@ -100,18 +100,18 @@ Settings, opening the library screen; do not add a drawer item yet):
 
 **Acceptance checklist**
 
-- [ ] `server/tests/library.test.ts`: kept quota refusal (400, no row, no file
+- [x] `server/tests/library.test.ts`: kept quota refusal (400, no row, no file
       written); temporary upload success; pool eviction removes the oldest rows
       until the new one fits (and their blobs when unreferenced); a blob shared
       by two rows survives deleting one; temporary 10 MB cap; `keep` refuses when
       the kept quota is full; another user's file → 403/404; attached-file
       delete/evict leaves the message with `fileExpired: true` and history still
       lists it.
-- [ ] migration adds only the two columns; no existing migration edited.
-- [ ] `ui:check`: "My cloud" opens the library, an uploaded file shows up, usage
+- [x] migration adds only the two columns; no existing migration edited.
+- [x] `ui:check`: "My cloud" opens the library, an uploaded file shows up, usage
       bar renders, Delete asks first and the row disappears, a message whose file
       was deleted shows the generic placeholder.
-- [ ] phone 390 × 844 clean; tokens only.
+- [x] phone 390 × 844 clean; tokens only.
 
 **Non-goals**: folders, search in the library, share links, admin UI, inactivity
 cleanup, E2EE.

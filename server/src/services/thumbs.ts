@@ -75,6 +75,8 @@ async function generate(db: Db, file: StoredFile): Promise<Thumb | null> {
       .webp({ quality: THUMB_QUALITY })
       .toBuffer();
 
+    // The last reference may have expired while sharp was running.
+    if (!db.prepare('SELECT 1 FROM files WHERE id = ?').get(file.id)) return null;
     // same sharded folder as the original, addressed by content hash
     const rel = path.join(path.dirname(file.stored_path), `${file.sha256}.thumb.webp`);
     const abs = path.join(config.uploadsDir, rel);

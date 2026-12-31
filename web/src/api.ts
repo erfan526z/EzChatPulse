@@ -35,6 +35,14 @@ const blobCache = new Map<string, string>();
 /** fetches already running, so N renders of one image cost one request */
 const blobInFlight = new Map<string, Promise<string>>();
 
+export function forgetFile(id: number): void {
+  for (const [url, blob] of blobCache) {
+    if (url.split('?')[0] !== `/api/files/${id}`) continue;
+    URL.revokeObjectURL(blob);
+    blobCache.delete(url);
+  }
+}
+
 export async function authedFileUrl(url: string): Promise<string> {
   const cached = blobCache.get(url);
   if (cached) return cached;
@@ -188,6 +196,12 @@ export const api = {
       method: 'DELETE',
       headers: { 'content-type': 'application/json' },
     }),
+  library: () => request<{
+    files: FileDTO[];
+    usage: { keptBytes: number; keptLimitBytes: number; temporaryBytes: number; temporaryLimitBytes: number };
+  }>('/api/library'),
+  keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
+  deleteFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
   upload: (file: File, onProgress?: (pct: number) => void) =>
     new Promise<{ file: FileDTO }>((resolve, reject) => {
       const fd = new FormData();
