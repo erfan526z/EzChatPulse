@@ -544,3 +544,12 @@ unfinished edit comes back armed with its ring. Sending clears the draft;
 Escape/✕ cancels an edit and restores the stashed new-message draft. While
 editing, the attach button hides and file drops are ignored (attaching used to
 send an unrelated new message).
+
+**31 Dec — audit + four items**: `ws` advisory fixed (8.23.4), security headers
+added (CSP, HSTS, nosniff, Referrer-Policy, X-Frame-Options) and X-Powered-By
+removed, WS maxPayload 64 KiB; 14 apt upgrades + kernel 6.8.0-163 installed
+(reboot pending). Multi-device: `msg.new` skipped every socket of the sender
+user, so the same account's other sessions saw nothing until reopening the chat
+— now only the originating socket is skipped. UI: Email row sub = address only,
+`.set-hint` outside a card aligns with the cards, **Copy text** in the message
+menu (clipboard API + fallback). Unknown paths (e.g. /qwerty) now 302 → `/`.

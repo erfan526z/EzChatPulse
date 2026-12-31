@@ -29,10 +29,16 @@ export function mountWebClient(app: express.Express, webDist: string): boolean {
   // everything else in the build (favicon, manifest…): revalidate each load
   app.use(express.static(webDist, { index: false, maxAge: 0 }));
 
-  // SPA fallback
+  // There are no client-side routes: only '/' is the app. Anything else that
+  // did not match a real file (e.g. /qwerty) is a stray URL — redirect to '/'
+  // instead of serving the app under a path that does not exist.
   app.get('*', (req, res, next) => {
     if (req.path.startsWith('/api')) return next();
-    res.sendFile(path.join(webDist, 'index.html'));
+    if (req.path === '/') {
+      res.sendFile(path.join(webDist, 'index.html'));
+      return;
+    }
+    res.redirect(302, '/');
   });
 
   return true;
