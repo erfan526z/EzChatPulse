@@ -4,6 +4,7 @@ A self-hosted, Telegram-style chat application: real-time messaging over WebSock
 private + group chats, presence (online / last seen), persistent history, media
 sharing, typing indicators, read receipts — served over TLS with a single Node
 process, one SQLite file, and a dependency tree you can read in one sitting.
+Installable as a web app (PWA) on desktop and Android.
 
 ![CI](https://github.com/erfan526z/EzChatPulse/actions/workflows/ci.yml/badge.svg)
 
@@ -12,29 +13,48 @@ process, one SQLite file, and a dependency tree you can read in one sitting.
 **Messaging**
 - Real-time delivery over WebSocket (send → ack → fan-out, optimistic UI)
 - Private chats & group chats (admin-managed membership, leave/delete group)
-- Reply to a message (quoted block, click to jump), edit, delete for me / for everyone
+- Reply to a message (quoted block, click to jump), edit in the composer, delete for me / for everyone
+- Message search: SQLite FTS5 index, membership-scoped, tokens sanitised, recency-ranked
 - Emoji picker (8 offline categories, cursor-aware insert)
 - Presence: online / last seen, live in the UI, multi-device safe
 - Typing indicators (debounced) and read receipts (✓ sent / ✓✓ read)
 - Persistent history with **keyset pagination** — pages stay O(50) even after 100k+ messages
+- Drafts: one per chat, kept on the device — an unfinished edit is a draft too
+- Copy text from the message menu
+
+**Media & files**
 - Media & file sharing (25 MB cap, content-addressed dedupe, member-gated access)
+- Thumbnails (512 px WebP) for bubbles, the original on click
+- Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
+- Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
+- Drag & drop a file onto a conversation to send it
+
+**Notifications & app**
+- Tab-alive notifications: an OS notification when you are not looking at that chat,
+  merged per chat into "n new messages", closed when you open it, unread badge,
+  Silent / System / Tab sound, a Notifications card in settings
+- Installable PWA: manifest, maskable icons, service worker (theme-aware window colour)
+- Group info and profile screens share one layout: right column on wide, full screen on phone
 
 **Operations**
 - Admin console: live stats, user management, password resets, registration kill-switch,
   soft-delete purging, and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
-- Migrations applied automatically on boot (`schema_migrations`, currently v6)
+- Migrations applied automatically on boot (`schema_migrations`, currently v16)
 
 **Security** (see [Security model](#security-model))
 - Password hashing (bcrypt), JWT sessions, per-IP rate limits on auth, per-user limits on sends
+- Password change or reset bumps a per-account token version and ends every other session
 - Self-hosted **captcha** on signup and after repeated failed logins
-- Optional **email verification** gate before an account can send
+- Optional **email verification** gate before an account can send; **password reset by email**
 - **Strict user search**: no account enumeration by partial name
+- Security headers on every response (CSP, HSTS, nosniff, no-referrer, frame deny)
 - Malformed input answers `4xx` with a generic message, never a 500 or a stack trace
 
 **Client**
-- Dark, glassy, animated web UI — no framework, vanilla TypeScript + Vite,
-  ~16 KB gzipped JS
+- Dark / light theme, per-account accent (colours + gradients), phone-first layout
+- No framework, vanilla TypeScript + Vite — ~32 KB gzipped JS
+- Icon pack: one inline SVG sprite (25 symbols) with stroke inherited from CSS
 - Works on phones (safe-area insets, `dvh`, floating compose, tap-vs-drag aware context menu)
 
 ## Quick start
@@ -46,6 +66,9 @@ npm install
 npm run dev                    # server :8443 + vite dev :5173
 # open http://localhost:5173 — the browser will warn about the self-signed
 # cert on API calls; click through, or trust certs/cert.pem in your OS.
+
+# UI playground with demo data (separate DATA_DIR, nothing deployed)
+./scripts/dev-ui.sh            # API :8443 + Vite :5173, seeds demo chats
 
 # production (single deployment)
 npm run build
@@ -63,18 +86,20 @@ All via env vars (defaults in parentheses):
 | Var | Default | Description |
 |---|---|---|
 | `PORT` | `8443` | HTTPS/WSS port |
+| `HTTP_PORT` | `0` | plain-HTTP port that `301`s to HTTPS (`0` disables) |
 | `HOST` | `0.0.0.0` | bind address |
-| `DATA_DIR` | `../data` | SQLite db, uploads and backups live here |
+| `SERVER_ROOT` | cwd | server root; set when launching from elsewhere |
+| `DATA_DIR` | `<SERVER_ROOT>/../data` | SQLite db, uploads and backups live here |
 | `DB_PATH` | `<DATA_DIR>/chatpulse.db` | database file |
-| `JWT_SECRET` | auto-generated | persisted in `data/.jwt-secret` |
-| `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | upload cap |
+| `JWT_SECRET` | auto-generated | persisted in `data/.jwt-secret` (mode 600) |
+| `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | upload cap (avatars: 8 MB) |
 | `AUTH_RATE_PER_MIN` | `10` | auth attempts per IP per minute |
 | `ADMIN_USERNAMES` | *(empty)* | comma-separated usernames allowed into `/admin` |
-| `REGISTRATION_OPEN` | `true` | initial value of the registration kill-switch |
+| `REGISTRATION_OPEN` | `true` | initial value of the registration kill-switch (the admin panel can change it at runtime) |
 | `BACKUP_INTERVAL_HOURS` | `24` | automatic backup cadence (`0` disables) |
 | `BACKUP_KEEP` | `5` | how many backups to keep before pruning |
 | `MAIL_ENABLED` | `1` | master switch for outbound email |
-| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification mail |
+| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification / reset mail |
 | `MAIL_FROM` | `EzChatPulse <noreply@example.com>` | sender address (must be on a domain verified with your mail provider) |
 | `APP_URL` | `https://localhost:8443` | public origin used in email links |
 | `CERT_PATH` / `KEY_PATH` | `certs/cert.pem`, `certs/key.pem` | TLS material |
@@ -86,23 +111,27 @@ What the app does by default, and what it lets you turn on:
 | Area | Behaviour |
 |---|---|
 | Passwords | bcrypt (cost 10); never logged, never in DTOs |
-| Sessions | stateless JWT (`sub`, expiry); logout clears the client token |
+| Sessions | stateless JWT (`sub`, `tv`, expiry); logout clears the client token; password change / reset bumps `users.token_version`, ending every other session |
 | Brute force | per-IP limiter on `/api/login` + `/api/register`; captcha after N failures per username (default 3, 15-minute window) |
 | Signup abuse | self-hosted captcha (signed single-use challenge, 5-minute TTL) on every registration |
 | Account enumeration | user search answers **only** exact username / display-name matches for non-admins; admins keep substring search; `LIKE` wildcards are escaped |
 | Email | optional; verification link is an HMAC token bound to user + address, 24 h TTL, single-purpose |
+| Password reset | HMAC token bound to user + address, 24 h, single-use, same answer whether or not the address exists, rate-limited per address and IP |
 | Verified-only mode | admin toggle: unverified accounts can read but not send (`EMAIL_NOT_VERIFIED`) |
 | Files | content-addressed, access checked against chat membership — no public URLs |
 | Deletion | delete-for-everyone is a soft delete (row retained, hidden everywhere); admins can purge after N days |
+| Headers | `Content-Security-Policy` (self only; images/media from `blob:`, icons `data:`), HSTS, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`; `X-Powered-By` removed |
+| WebSocket | client frames capped at 64 KiB; auth handshake before any event; 30 messages/second per user |
 | Errors | `AppError` → its status; malformed requests → `400` generic; unexpected → `500` generic, no stack traces |
 | Backups | SQLite online-backup API (WAL-safe) + uploads, atomic restore with a pre-restore snapshot |
 
-Not included (deliberate, see [ROADMAP.md](ROADMAP.md)): 2FA, password reset by
-email, session revocation on password change, end-to-end encryption.
+Not included (deliberate, see [ROADMAP.md](ROADMAP.md)): 2FA, end-to-end encryption.
 
 ## Admin console
 
-`GET /admin` — a single static page, only usable by a username in `ADMIN_USERNAMES`:
+`GET /admin` — the console page; every `/api/admin/*` call requires a session for
+a username in `ADMIN_USERNAMES`. The page itself is being gated so visitors
+without an admin session are redirected to the app.
 
 - **Stats**: users, chats, messages, files, retained deleted messages, DB size, uptime,
   live connections, captcha failures/solves, verified/pending email counts
@@ -121,6 +150,12 @@ with Resend, and `APP_URL` to your public origin. Without a key the app still ru
 registration just skips the greeting mail and `/api/me/verify-email` answers
 "mail is not configured". Users can add or resend from **Settings → Email**, and the
 composer shows a banner while the verified-only policy blocks them.
+
+## Password reset
+
+The same mail path: a signed, single-use link (24 h) lands on `/reset`, which asks
+for the new password and bumps `token_version` so every other session is signed out.
+Requesting a reset for an unknown address gets the same answer as for a real one.
 
 ## Backups
 
@@ -147,7 +182,8 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 111 integration tests (real HTTP + WS + in-memory DB)
+npm test                       # 161 integration tests (real HTTP + WS + in-memory DB)
+npm run ui:check               # 115 browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages
 npm run smoke                  # full auth flow against the live server
@@ -155,7 +191,7 @@ npm run smoke                  # full auth flow against the live server
 
 CI (`.github/workflows/ci.yml`) runs build + the full suite on every push and PR.
 
-Measured on the development machine (Node 20, SQLite WAL):
+Measured on the development machine (Node 20, SQLite WAL, November 2026):
 
 | Metric | Result |
 |---|---|
@@ -174,10 +210,10 @@ web/ (Vite SPA, vanilla TS) ── REST (auth/history/upload) ──┐
                                                            ▼
 server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload serialized once)
                      ├─ ws/handler.ts    auth handshake, msg.* dispatch, verification gate
-                     ├─ services/        messages (keyset pagination), chats, files,
-                     │                   captcha, verification, mailer, backup
+                     ├─ services/        messages, chats, files, thumbs, avatar, search,
+                     │                   captcha, verification, password-reset, mailer, backup
                      ├─ presence.ts      online registry, debounced last_seen
-                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v6)
+                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v16)
                                            │
                                      data/chatpulse.db + data/uploads/ + data/backups/
 ```
@@ -185,7 +221,8 @@ server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload 
 Why it stays fast with years of history:
 - Keyset pagination (`WHERE chat_id=? AND id<? LIMIT 50`) — never `OFFSET`
 - Index `(chat_id, id DESC)`; append-only messages; unread = arithmetic diff
-  of one `read_state` row per (chat, user) — no `COUNT(*)` scans
+  of one `read_state` row per (chat, user) — no `COUNT(*)` scans; the chat list
+  has its own `(chat_id, created_at)` index for last-activity
 - WAL + `synchronous=NORMAL` + prepared statements (better-sqlite3)
 - Hot paths (presence, typing, sockets) live in memory; DB touched only on
   persist / read / login
@@ -199,7 +236,7 @@ Client → server: `auth {token}`,
 
 Server → client: `ready {userId}`, `msg.ack {tempId, msg}`, `msg.new {msg}`,
 `msg.edited`, `msg.deleted`, `typing`, `read`, `presence {userId, online, lastSeenAt?}`,
-`user.updated`, `chat.created`, `chat.member`, `chat.removed`, `member.left`,
+`user.updated`, `chat.created`, `chat.updated`, `chat.member`, `chat.removed`,
 `chat.deleted`, `error {code, message}`.
 
 ## Roadmap
