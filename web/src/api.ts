@@ -157,6 +157,8 @@ export const api = {
   chat: (id: number) => request<{ chat: ChatDTO }>(`/api/chats/${id}`),
   messages: (id: number, before?: number) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages${before ? `?before=${before}` : ''}`),
+  messagesSince: (id: number, since: number) =>
+    request<{ messages: MessageDTO[]; hasMore: boolean }>(`/api/chats/${id}/messages?since=${since}`),
   messagesAround: (id: number, around: number, limit = 50) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages?around=${around}&limit=${limit}`),
   search: (q: string, limit = 30) =>

@@ -234,6 +234,10 @@ while the socket was down — not just the newest page.
 - Acceptance in the PR: server tests above, plus the scenario you ran (two
   clients, drop one socket, send more messages than one page on the other,
   reconnect → no hole). Say what you ran.
+  - [x] Server: ascending exclusive cursor, default and maximum page sizes,
+        `hasMore`, membership, visibility and `since=0`.
+  - [x] Two browser sessions: disconnected one, sent 65 messages from the other,
+        reconnected and verified the complete sequence appeared exactly once.
 
 ---
 

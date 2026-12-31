@@ -1076,6 +1076,47 @@ const openChat = async (page, name) => {
 }
 
 
+// ── reconnect: two live clients, a real socket cut, more than one page ──
+{
+  const a = await session(390, 844);
+  const b = await session(390, 844);
+  await Promise.all([openChat(a.page, 'Someone'), openChat(b.page, 'Someone')]);
+  const prefix = `catch-up-${Date.now()}-`;
+  const before = await a.page.evaluate(async () => {
+    const { socket } = await import('/src/ws.ts');
+    const { store } = await import('/src/store.ts');
+    const chat = store.activeChat();
+    const cursor = Math.max(0, ...chat.messages.map(m => m.id));
+    const closed = new Promise(resolve => socket.ws.addEventListener('close', () => resolve(), { once: true }));
+    socket.close();
+    await closed;
+    return { chatId: chat.id, cursor };
+  });
+  const count = 65;
+  await b.page.evaluate(async ({ prefix, count }) => {
+    const { socket } = await import('/src/ws.ts');
+    const { store } = await import('/src/store.ts');
+    const cid = store.state.activeChatId;
+    for (let i = 0; i < count; i++) {
+      if (i && i % 25 === 0) await new Promise(resolve => setTimeout(resolve, 1100));
+      socket.send({ t: 'msg.send', cid, tempId: prefix + i, text: prefix + i });
+    }
+  }, { prefix, count });
+  const rows = page => page.locator('#messages .msg-content').filter({ hasText: prefix });
+  await rows(b.page).nth(count - 1).waitFor();
+  check('disconnected client missed more than a page', await rows(a.page).count() === 0);
+  const resync = a.page.waitForResponse(r => r.url().endsWith(`/api/chats/${before.chatId}/messages?since=${before.cursor}`));
+  await a.page.evaluate(async () => (await import('/src/ws.ts')).socket.connect());
+  const result = await (await resync).json();
+  await rows(a.page).nth(count - 1).waitFor();
+  const restored = await rows(a.page).allTextContents();
+  check('reconnect uses the last real id and restores every message exactly once in order',
+    result.messages.length === count && !result.hasMore && restored.length === count &&
+    restored.every((text, i) => text === prefix + i), `${restored.length} messages`);
+  check('no JS errors (reconnect)', !a.errors.length && !b.errors.length, [...a.errors, ...b.errors].join(' | '));
+  await Promise.all([a.ctx.close(), b.ctx.close()]);
+}
+
 // ── emoji: broad set + recents ──────────────────────────────────────────
 {
   const { ctx, page, errors } = await session(390, 844);
