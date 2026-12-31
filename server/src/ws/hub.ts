@@ -57,12 +57,27 @@ export function sendToUser(userId: number, event: object): number {
  * Payload is serialized once and reused for every socket (no per-socket re-serialize).
  * Returns the number of sockets that received it.
  */
-export function broadcastToChat(chatId: number, event: object, exceptUserId?: number): number {
-  return broadcastPayloadToChat(chatId, JSON.stringify(event), exceptUserId);
+export function broadcastToChat(
+  chatId: number,
+  event: object,
+  exceptUserId?: number,
+  exceptSocket?: WebSocket,
+): number {
+  return broadcastPayloadToChat(chatId, JSON.stringify(event), exceptUserId, exceptSocket);
 }
 
-/** Like broadcastToChat but takes an already-serialized payload (for multi-chat fan-out). */
-export function broadcastPayloadToChat(chatId: number, payload: string, exceptUserId?: number): number {
+/**
+ * Like broadcastToChat but takes an already-serialized payload (for multi-chat
+ * fan-out). `exceptUserId` skips the whole account; `exceptSocket` skips only
+ * the socket that caused the event — so the sender's other devices (same
+ * account open in a second browser/tab) still receive it.
+ */
+export function broadcastPayloadToChat(
+  chatId: number,
+  payload: string,
+  exceptUserId?: number,
+  exceptSocket?: WebSocket,
+): number {
   const ids = memberIds(getDb(), chatId);
   let sent = 0;
   for (const userId of ids) {
@@ -70,6 +85,7 @@ export function broadcastPayloadToChat(chatId: number, payload: string, exceptUs
     const set = connections.get(userId);
     if (!set) continue;
     for (const ws of set) {
+      if (ws === exceptSocket) continue;
       if (ws.readyState === WebSocket.OPEN) {
         ws.send(payload);
         sent++;

@@ -649,6 +649,37 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── multi-device: the account's other sessions receive what one sends ──────
+{
+  const a = await session(390, 844);
+  const b = await session(390, 844);
+  await openChat(a.page, 'Jack');
+  await openChat(b.page, 'Jack');
+  await a.page.waitForTimeout(700);
+  await b.page.waitForTimeout(700);
+
+  await a.page.fill('#msg-input', 'multi-device probe');
+  await a.page.keyboard.press('Enter');
+  await a.page.waitForTimeout(1500);
+  const liveSeen = await b.page.evaluate(() => document.querySelector('#messages')?.textContent.includes('multi-device probe') ?? false);
+  check('a message from another device appears in the open conversation', liveSeen, String(liveSeen));
+
+  // and when B is on the chat list, the preview updates
+  await b.page.click('#chat-header .back-btn');
+  await b.page.waitForTimeout(500);
+  await a.page.fill('#msg-input', 'multi-device preview probe');
+  await a.page.keyboard.press('Enter');
+  await a.page.waitForTimeout(1500);
+  const preview = await b.page.evaluate(() => {
+    const row = [...document.querySelectorAll('.chat-item')].find((r) => r.textContent.includes('Jack'));
+    return row?.textContent.includes('multi-device preview probe') ?? false;
+  });
+  check('…and updates the chat list preview of an unopened chat', preview, String(preview));
+  await a.ctx.close();
+  await b.ctx.close();
+}
+
 // ── installable: manifest + icons + a worker from the first paint ──────────
 {
   // a fresh, logged-out visitor: install must be possible before signing in

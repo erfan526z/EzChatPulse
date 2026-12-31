@@ -137,7 +137,9 @@ function handleSend(ws: ExtSocket, msg: Record<string, unknown>): void {
     // Sender: acknowledge with the server-assigned id (client reconciles optimistic send)
     ws.send(JSON.stringify({ t: 'msg.ack', tempId: result.tempId, msg: result.msg }));
     // Other online members: deliver the message
-    broadcastToChat(result.msg.chatId, { t: 'msg.new', msg: result.msg }, ws.userId);
+    // exclude only this socket: the sender's other devices (same account on a
+    // second browser/tab) must see the message too
+    broadcastToChat(result.msg.chatId, { t: 'msg.new', msg: result.msg }, undefined, ws);
   } catch (err) {
     sendWsError(ws, err);
   }
