@@ -1648,9 +1648,14 @@ const openChat = async (page, name) => {
   const videoRow = await send(`clip-${stamp}.webm`, 'video/webm', Buffer.from(clip));
   const poster = videoRow.locator('.video-poster');
   await poster.locator('canvas').waitFor();
-  check('video bubble has a decoded poster and a play badge', await poster.locator('canvas').evaluate(canvas =>
-    canvas.width === 320 && canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0) &&
-    await poster.locator('.media-badge').isVisible());
+  const posterInfo = await poster.locator('canvas').evaluate(canvas => ({
+    width: canvas.width,
+    height: canvas.height,
+    alpha: canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3],
+  }));
+  check('video bubble has a decoded poster and a play badge',
+    posterInfo.width === 320 && posterInfo.alpha > 0 && await poster.locator('.media-badge').isVisible(),
+    JSON.stringify(posterInfo));
   await poster.click();
   await page.waitForFunction(() => document.querySelector('#lightbox video')?.readyState >= 1);
   const player = await page.locator('#lightbox video').elementHandle();

@@ -157,16 +157,34 @@ export function videoPoster(file: FileDTO): HTMLButtonElement {
         preview.load();
         URL.revokeObjectURL(src);
       }
-      // Some browsers fire loadeddata before the dimensions are known, which
-      // would draw a 1×1 poster: wait for the frame size (resize) and retry.
-      function draw(): void {
-        if (!preview.videoWidth || !preview.videoHeight) return;
-        try { button.prepend(still(preview)); }
-        finally { release(); }
+      // A poster is only worth keeping if it has pixels: some browsers report
+      // loadeddata before the dimensions are known, and in headless Chrome the
+      // first drawImage can paint an empty frame. Try again until it sticks.
+      function draw(): boolean {
+        if (button.querySelector('canvas')) return true;
+        if (!preview.videoWidth || !preview.videoHeight) return false;
+        const canvas = still(preview);
+        if (!(canvas.getContext('2d')?.getImageData(0, 0, 1, 1).data[3] ?? 0)) return false;
+        button.prepend(canvas);
+        release();
+        return true;
+      }
+      let retries = 0;
+      function retry(): void {
+        if (draw() || retries++ > 20) {
+          if (!button.querySelector('canvas')) release();
+          return;
+        }
+        window.setTimeout(retry, 100);
       }
       preview.onloadeddata = () => {
-        if (preview.videoWidth && preview.videoHeight) draw();
-        else preview.onresize = draw;
+        if (draw()) return;
+        // a presented frame is the reliable signal, when the browser has it
+        if ('requestVideoFrameCallback' in preview) {
+          preview.requestVideoFrameCallback(() => { if (!button.querySelector('canvas')) retry(); });
+        }
+        preview.onresize = () => { if (draw()) preview.onresize = null; };
+        retry();
       };
       preview.onerror = release;
       preview.src = src;
