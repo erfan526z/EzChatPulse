@@ -2171,9 +2171,10 @@ const openChat = async (page, name) => {
   check('every cloud row can be sent to a chat', await row.getByRole('button', { name: 'Send to chat' }).count() === 1);
   await row.getByRole('button', { name: 'Send to chat' }).click();
   await page.locator('.share-modal .share-chat').first().waitFor();
+  await page.locator('.modal-overlay.show').waitFor();
   check('Share lists chats to pick from', await page.locator('.share-modal .share-chat').count() > 0);
   await page.keyboard.press('Escape');
-  await page.locator('.share-modal').waitFor({ state: 'detached' });
+  await page.locator('.modal-overlay').waitFor({ state: 'detached' });
   // the hamburger menu is the shortcut to this screen
   await page.locator('.library .screen-top button').first().click();
   await page.locator('.library').waitFor({ state: 'detached' });

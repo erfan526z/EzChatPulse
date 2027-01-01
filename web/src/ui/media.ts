@@ -152,14 +152,21 @@ export function videoPoster(file: FileDTO): HTMLButtonElement {
       preview.playsInline = true;
       preview.preload = 'auto';
       function release(): void {
-        preview.onloadeddata = preview.onerror = null;
+        preview.onloadeddata = preview.onerror = preview.onresize = null;
         preview.removeAttribute('src');
         preview.load();
         URL.revokeObjectURL(src);
       }
-      preview.onloadeddata = () => {
+      // Some browsers fire loadeddata before the dimensions are known, which
+      // would draw a 1×1 poster: wait for the frame size (resize) and retry.
+      function draw(): void {
+        if (!preview.videoWidth || !preview.videoHeight) return;
         try { button.prepend(still(preview)); }
         finally { release(); }
+      }
+      preview.onloadeddata = () => {
+        if (preview.videoWidth && preview.videoHeight) draw();
+        else preview.onresize = draw;
       };
       preview.onerror = release;
       preview.src = src;
