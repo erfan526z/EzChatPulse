@@ -26,9 +26,15 @@ clients](docs/clients.md) for your deployment.
 
 **Media & files**
 - Media & file sharing (25 MB cap, content-addressed dedupe, member-gated access)
-- Settings → My cloud: manage kept files, promote temporary uploads, or delete files.
+- My cloud (Settings → My cloud, or the menu shortcut): manage kept files, send one to a
+  chat without re-uploading, promote temporary uploads, or delete files.
   The shared temporary pool evicts the oldest uploads first. Messages and captions
   survive with a “File unavailable” tile. Shared blobs last until their final reference is removed.
+- Save to my cloud from any message attachment (temporary or not, own or someone else's):
+  a kept row of your own that shares the blob, charged to your quota, or “already there”
+  when you have the same bytes.
+- Portrait media keeps the bubble at the picture's width: the caption wraps underneath
+  instead of leaving gutters, and the rest of the height is cropped until you tap it.
 - Thumbnails (512 px WebP) for bubbles, the original on click
 - Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
 - Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
@@ -52,7 +58,10 @@ clients](docs/clients.md) for your deployment.
 
 **Operations**
 - Admin console: live stats, user management, password resets, registration kill-switch,
-  soft-delete purging, and see below
+  soft-delete purging, **storage limits** (global My-cloud quota, temporary pool and
+  per-file cap, per-account overrides — shrinking never deletes existing files, it only
+  blocks new uploads until space is freed) and **system** (CPU load, memory, disk,
+  stored uploads), and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
 - Migrations applied automatically on boot (`schema_migrations`, currently v18)
 
@@ -107,7 +116,7 @@ All via env vars (defaults in parentheses):
 | `DB_PATH` | `<DATA_DIR>/chatpulse.db` | database file |
 | `JWT_SECRET` | auto-generated | persisted in `data/.jwt-secret` (mode 600) |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | upload cap (avatars: 8 MB) |
-| `QUOTA_BYTES` | `536870912` (512 MB) | kept bytes per account; overridden by `users.quota_bytes` |
+| `QUOTA_BYTES` | `536870912` (512 MB) | seeds the My-cloud quota per account; an admin can retune it at runtime and `users.quota_bytes` overrides per user |
 | `TEMPORARY_POOL_BYTES` | `1073741824` (1 GB) | server-wide temporary file pool |
 | `TEMPORARY_MAX_BYTES` | `10485760` (10 MB) | cap per temporary file |
 | `AUTH_RATE_PER_MIN` | `10` | auth attempts per IP per minute |

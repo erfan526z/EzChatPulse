@@ -24,6 +24,23 @@
   object-fit: contain;
 }
 .video-poster canvas { width: 100%; }
+/* portrait pictures: the bubble takes the picture's frame width, so a caption
+   wraps underneath instead of leaving gutters; the extra height is cropped and
+   tapping opens the whole picture in the lightbox */
+.msg-content img.tall,
+.media-preview.tall {
+  width: var(--tall-w, 15rem);
+}
+.msg-content img.tall { object-fit: cover; }
+.media-preview canvas.tall { object-fit: cover; }
+.msg-bubble:has(> .msg-content > img.tall) {
+  width: min(calc(var(--tall-w, 15rem) + 2 * var(--media-pad)), 78vw);
+  max-width: none;
+}
+.msg-bubble:has(> .msg-content > .media-preview.tall) {
+  width: min(calc(var(--tall-w, 15rem) + 2 * var(--bubble-pad-x)), 78vw);
+  max-width: none;
+}
 .media-badge {
   position: absolute;
   display: grid;

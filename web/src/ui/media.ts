@@ -37,6 +37,27 @@ function badge(): HTMLElement {
   return play;
 }
 
+/**
+ * A portrait picture would leave the bubble wider than the picture itself.
+ * It takes a fixed frame width, the bubble shrinks to that width (so a caption
+ * wraps underneath instead of leaving gutters), and the extra height is cropped
+ * — the lightbox still shows the whole picture.
+ */
+function markTall(media: HTMLImageElement | HTMLCanvasElement, width: number, height: number): void {
+  if (height <= width || width < 160) return;
+  media.classList.add('tall');
+  media.style.width = `${Math.min(240, width)}px`;
+  syncTallFrame(media);
+}
+
+/** The frame width also lives on the bubble so its CSS can size the bubble. */
+function syncTallFrame(media: HTMLImageElement | HTMLCanvasElement): void {
+  const bubble = media.closest<HTMLElement>('.msg-bubble');
+  if (!bubble) return;
+  bubble.style.setProperty('--tall-w', media.style.width || '15rem');
+  media.closest('.media-preview')?.classList.add('tall');
+}
+
 function still(source: HTMLVideoElement | HTMLImageElement): HTMLCanvasElement {
   const width = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
   const height = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
@@ -69,8 +90,14 @@ function animatedPicture(image: HTMLImageElement, file: FileDTO): HTMLElement {
   let poster: HTMLCanvasElement | undefined;
   function show(run: boolean): void {
     button.setAttribute('aria-label', `${run ? 'Open' : 'Play'} ${file.name}`);
-    if (run) button.replaceChildren(image);
-    else button.replaceChildren(poster ??= still(image), badge());
+    if (run) {
+      button.replaceChildren(image);
+      markTall(image, image.naturalWidth, image.naturalHeight);
+    } else {
+      poster ??= still(image);
+      button.replaceChildren(poster, badge());
+      markTall(poster, poster.width, poster.height);
+    }
     button.onclick = () => run ? openLightbox(file) : show(true);
   }
   const refresh = () => show(enabled && !reduced.matches);
@@ -95,6 +122,7 @@ export function imageBubble(file: FileDTO): HTMLElement {
       await animation.decode();
       img.replaceWith(animatedPicture(animation, file));
     } else {
+      img.onload = () => markTall(img, img.naturalWidth, img.naturalHeight);
       img.src = src;
       img.onclick = () => openLightbox(file);
     }

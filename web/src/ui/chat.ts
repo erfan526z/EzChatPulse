@@ -497,6 +497,16 @@ export function mountChatPane(): void {
     else toast('Could not copy', 'error');
   }
 
+  /** Copy an attachment into my cloud (own temporary files are simply kept). */
+  async function saveToCloud(fileId: number): Promise<void> {
+    try {
+      const { added } = await api.saveToCloud(fileId);
+      toast(added ? 'Saved to My cloud' : 'Already in My cloud');
+    } catch (error) {
+      toast(error instanceof Error ? error.message : 'Could not save the file', 'error');
+    }
+  }
+
   function openMessageMenu(chat: UIChat, msg: UIMessage, row: HTMLElement, x: number, y: number): void {
     closeMessageMenu();
     const mine = isMine(msg);
@@ -520,6 +530,14 @@ export function mountChatPane(): void {
         menuItem('copy', 'Copy text', false, () => {
           closeMessageMenu();
           void copyToClipboard(msg.text ?? '');
+        }),
+      );
+    }
+    if (!msg.deletedAt && msg.file && !msg.fileExpired) {
+      menu.appendChild(
+        menuItem('cloud', 'Save to my cloud', false, () => {
+          closeMessageMenu();
+          void saveToCloud(msg.file!.id);
         }),
       );
     }

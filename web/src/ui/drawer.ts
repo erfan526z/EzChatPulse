@@ -3,6 +3,7 @@ import { icon, setIcon } from './icons';
 import { pushBackLayer } from './back-stack';
 import { avatarEl } from './format';
 import { openSettings } from './settings';
+import { openLibrary } from './library';
 import { openCreateGroupModal } from './group';
 import { confirmDialog } from './toast';
 import { logout as signOut } from '../push';
@@ -117,6 +118,10 @@ export function openDrawer(host: HTMLElement): void {
     navButton('settings', 'Settings', () => {
       closeDrawer();
       openSettings();
+    }),
+    navButton('cloud', 'My cloud', () => {
+      closeDrawer();
+      openLibrary();
     }),
   );
 

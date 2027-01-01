@@ -248,6 +248,11 @@ export const api = {
     usage: { keptBytes: number; keptLimitBytes: number; temporaryBytes: number; temporaryLimitBytes: number };
   }>('/api/library'),
   keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
+  saveToCloud: (fileId: number) => request<{ file: FileDTO; added: boolean }>('/api/library/save', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ fileId }),
+  }),
   deleteFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
   upload(file: File, onProgress?: (pct: number) => void, lifetime: Lifetime = 'kept') {
     const fd = new FormData();

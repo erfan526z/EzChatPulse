@@ -59,6 +59,13 @@
   border-radius: var(--r-pill);
   font-size: var(--fs-11);
 }
+.share-modal h2 { margin-bottom: var(--s-2); }
+.share-list {
+  display: grid;
+  gap: var(--s-1);
+  max-height: 50vh;
+  overflow-y: auto;
+}
 .file-unavailable {
   border-radius: var(--r-bubble);
   padding: var(--s-2);

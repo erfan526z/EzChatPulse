@@ -1,12 +1,58 @@
 import { api, authedFileUrl, forgetFile } from '../api';
 import { store } from '../store';
-import type { FileDTO } from '../types';
+import { socket } from '../ws';
+import type { FileDTO, UIChat } from '../types';
 import { pushBackLayer } from './back-stack';
 import { formatBytes } from './format';
 import { icon, setIconLabel } from './icons';
 import { setImagePreview } from './media';
-import { confirmDialog, toast } from './toast';
+import { confirmDialog, openModal, toast } from './toast';
 import './library.css';
+
+/** Pick a chat to send a cloud file to (newest activity first). */
+function pickChat(): Promise<UIChat | null> {
+  const root = document.createElement('div');
+  root.className = 'group-modal share-modal';
+  const title = document.createElement('h2');
+  title.textContent = 'Send to…';
+  const list = document.createElement('div');
+  list.className = 'share-list';
+  root.append(title, list);
+  const chats = [...store.state.chats.values()].sort(
+    (a, b) => (b.lastMessage?.createdAt ?? 0) - (a.lastMessage?.createdAt ?? 0),
+  );
+  if (!chats.length) {
+    const empty = document.createElement('p');
+    empty.className = 'set-hint';
+    empty.textContent = 'No chats yet.';
+    list.append(empty);
+  }
+  return new Promise(resolve => {
+    let picked: UIChat | null = null;
+    const close = openModal(root, { onClose: () => resolve(picked) });
+    for (const chat of chats) {
+      const row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'gm-result share-chat';
+      row.textContent = store.chatTitle(chat);
+      row.onclick = () => {
+        picked = chat;
+        close();
+      };
+      list.append(row);
+    }
+  });
+}
+
+/** Send a file that is already in my cloud to a chat (no re-upload). */
+async function shareFile(file: FileDTO): Promise<void> {
+  const chat = await pickChat();
+  if (!chat) return;
+  const kind = file.mime.startsWith('image/') ? 'image' : 'file';
+  const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+  socket.send({ t: 'msg.send', cid: chat.id, tempId, kind, fileId: file.id, text: '' });
+  toast(`Sent to ${store.chatTitle(chat)}`);
+}
 
 function action(label: string, symbol: string): HTMLButtonElement {
   const button = document.createElement('button');
@@ -168,6 +214,8 @@ export function openLibrary(): void {
     details.append(formatBytes(file.size));
     if (file.temporary) details.append(temporaryChip());
     meta.append(name, details);
+    const share = action('Send to chat', 'forward');
+    share.onclick = () => void shareFile(file);
     const download = action('Download', 'download');
     download.onclick = async () => {
       try {
@@ -177,7 +225,7 @@ export function openLibrary(): void {
         a.click();
       } catch (error) { report(error); }
     };
-    row.append(preview, meta, download);
+    row.append(preview, meta, share, download);
     if (file.temporary) {
       const keep = action('Keep', 'cloud');
       keep.onclick = async () => {

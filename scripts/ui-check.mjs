@@ -2105,6 +2105,8 @@ const openChat = async (page, name) => {
   const desktop = await session(1280, 900);
   await openChat(desktop.page, 'Buddy');
   await desktop.page.locator('.file-name').filter({ hasText: name }).click({ button: 'right' });
+  check('a message with an attachment offers Save to my cloud',
+    await desktop.page.locator('.ctx-menu').getByText('Save to my cloud', { exact: true }).count() === 1);
   await desktop.page.locator('.ctx-menu').getByText('Reply', { exact: true }).click();
   const reply = desktop.page.locator('#reply-bar .reply-info');
   const preview = desktop.page.locator('.chat-item.active .chat-item-preview');
@@ -2124,6 +2126,24 @@ const openChat = async (page, name) => {
   const usage = page.locator('.library-usage progress').first();
   const before = await usage.evaluate(el => el.value);
   check('My cloud opens with usage and a shared file', await row.isVisible() && before >= file.buffer.length);
+  check('every cloud row can be sent to a chat', await row.getByRole('button', { name: 'Send to chat' }).count() === 1);
+  await row.getByRole('button', { name: 'Send to chat' }).click();
+  await page.locator('.share-modal .share-chat').first().waitFor();
+  check('Share lists chats to pick from', await page.locator('.share-modal .share-chat').count() > 0);
+  await page.keyboard.press('Escape');
+  await page.locator('.share-modal').waitFor({ state: 'detached' });
+  // the hamburger menu is the shortcut to this screen
+  await page.locator('.library .screen-top button').first().click();
+  await page.locator('.library').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await page.locator('.settings-screen').waitFor({ state: 'detached' });
+  await page.click('#btn-drawer');
+  const cloudNav = page.locator('.drawer .drawer-item', { hasText: 'My cloud' });
+  await cloudNav.waitFor();
+  check('the menu carries a My cloud shortcut', await cloudNav.count() === 1);
+  await cloudNav.click();
+  await row.waitFor();
+  check('the shortcut opens My cloud', await page.locator('.library').isVisible());
   const promoted = page.locator(`.library-file[data-file-id="${temporary.id}"]`);
   await promoted.getByRole('button', { name: 'Keep' }).click();
   await promoted.locator('.temporary-chip').waitFor({ state: 'detached' });
