@@ -13,6 +13,7 @@ import notificationRoutes from '../src/api/notification_routes.js';
 import { mountClientRoutes } from '../src/api/client_routes.js';
 import adminRoutes from '../src/api/admin_routes.js';
 import captchaRoutes from '../src/api/captcha_routes.js';
+import feedbackRoutes from '../src/api/feedback_routes.js';
 import { handleConnection } from '../src/ws/handler.js';
 import { noStoreApi } from '../src/api-cache.js';
 import { gzipJson } from '../src/api-compress.js';
@@ -48,6 +49,7 @@ export function createTestContext(): Promise<TestContext> {
   app.use('/api/notifications', notificationRoutes);
   app.use('/api/users', userRoutes);
   app.use('/api/captcha', captchaRoutes);
+  app.use('/api', feedbackRoutes);
   app.use('/api/admin', adminRoutes);
   app.use((err: Error, req: express.Request, res: express.Response, next: express.NextFunction) => {
     errorHandler(err, req, res, next);

@@ -12,6 +12,7 @@ import { createBackup, listBackups, backupPath, deleteBackup, restoreFrom } from
 import { captchaCounters } from '../services/captcha.js';
 import { sendVerificationEmail, requireVerifiedEmailSetting } from '../services/verification.js';
 import { quotaSettings, setQuotaSettings, setUserQuota } from '../services/quota.js';
+import { listFeedback, setFeedbackStatus } from '../services/feedback.js';
 
 const router = Router();
 
@@ -261,6 +262,26 @@ router.post(
       captchaEnabled: getSetting(db, 'captcha_enabled', 'true') === 'true',
       captchaAfterFailures: Number(getSetting(db, 'captcha_after_failures', '3')),
     });
+  }),
+);
+
+// ── Feedback ────────────────────────────────────────────────────────────
+
+/** Everything users sent from the Feedback dialog, newest first. */
+router.get(
+  '/feedback',
+  wrap(async (_req, res) => {
+    res.json({ feedback: listFeedback(getDb()) });
+  }),
+);
+
+/** new → triaged → done */
+router.post(
+  '/feedback/:id',
+  wrap(async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id)) throw new BadRequest('Invalid feedback id');
+    res.json({ ok: true, status: setFeedbackStatus(getDb(), id, (req.body ?? {}).status) });
   }),
 );
 

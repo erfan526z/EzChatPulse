@@ -57,13 +57,15 @@ clients](docs/clients.md) for your deployment.
 - Group info and profile screens share one layout: right column on wide, full screen on phone
 
 **Operations**
+- **Feedback** (menu → Feedback): type, title and description, stored with the reporter,
+  the date and a status (`new` / `triaged` / `done`) that the admin console can move
 - Admin console: live stats, user management, password resets, registration kill-switch,
-  soft-delete purging, **storage limits** (global My-cloud quota, temporary pool and
+  soft-delete purging, **feedback**, **storage limits** (global My-cloud quota, temporary pool and
   per-file cap, per-account overrides — shrinking never deletes existing files, it only
   blocks new uploads until space is freed) and **system** (CPU load, memory, disk,
   stored uploads), and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
-- Migrations applied automatically on boot (`schema_migrations`, currently v18)
+- Migrations applied automatically on boot (`schema_migrations`, currently v19)
 
 **Security** (see [Security model](#security-model))
 - Password hashing (bcrypt), JWT sessions, per-IP rate limits on auth, per-user limits on sends

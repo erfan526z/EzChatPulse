@@ -1969,6 +1969,60 @@ button {
   font-weight: var(--fw-semibold);
 }
 
+/* ── feedback dialog ──────────────────────────────────────────────────── */
+.feedback-modal {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+
+.feedback-title {
+  margin: 0;
+  font-size: var(--fs-18);
+  font-weight: var(--fw-bold);
+}
+
+.feedback-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+
+.feedback-field select,
+.feedback-field input,
+.feedback-field textarea {
+  width: 100%;
+  padding: 0.625rem 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 0.75rem;
+  background: var(--bg-raised);
+  color: var(--text-1);
+  font: inherit;
+  font-size: var(--fs-14);
+  line-height: 1.4;
+}
+
+.feedback-field input,
+.feedback-field select {
+  height: 2.5rem;
+  padding: 0 0.75rem;
+}
+
+.feedback-field textarea {
+  min-height: 6rem;
+  resize: none;
+}
+
+.feedback-field select:focus,
+.feedback-field input:focus,
+.feedback-field textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
 /* ── emoji panel ───────────────────────────────────────────────────────── */
 .emoji-panel {
   position: absolute;

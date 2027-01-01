@@ -57,10 +57,11 @@ afterEach(async () => {
 });
 
 test('v18 is additive and idempotent, no one receives a notification by default', async () => {
-  ctx.db.prepare('DELETE FROM schema_migrations WHERE version = 18').run();
+  ctx.db.prepare('DELETE FROM schema_migrations WHERE version >= 18').run();
   runMigrations(ctx.db);
   runMigrations(ctx.db);
-  assert.deepEqual(ctx.db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get(), { version: 18 });
+  const latest = (ctx.db.prepare('SELECT MAX(version) AS version FROM schema_migrations').get() as { version: number }).version;
+  assert.ok(latest >= 18, `migrations re-apply from v18 up to the latest (${latest})`);
   send();
   assert.equal(queued(), 0);
   assert.equal((await request('', 'GET', undefined, 0)).status, 401);

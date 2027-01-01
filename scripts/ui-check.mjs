@@ -1466,6 +1466,48 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── Feedback: the menu dialog stores a row the console can read ───────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const lastToast = () => page.evaluate(() => {
+    const all = document.querySelectorAll('.toast');
+    return all.length ? all[all.length - 1].textContent ?? '' : '';
+  });
+  await page.click('#btn-drawer');
+  const feedbackNav = page.locator('.drawer .drawer-item', { hasText: 'Feedback' });
+  await feedbackNav.waitFor();
+  check('the menu carries Feedback', await feedbackNav.count() === 1);
+  await feedbackNav.click();
+  await page.waitForSelector('.feedback-modal');
+  check('feedback asks for a type, a title and a description',
+    await page.locator('#feedback-kind option').count() === 3 &&
+    await page.locator('#feedback-title').count() === 1 &&
+    await page.locator('#feedback-body').count() === 1);
+  await page.click('#feedback-send');
+  await page.waitForSelector('.toast');
+  check('empty feedback is refused before it is sent', (await lastToast()).includes('title'));
+  const title = `ui-check ${Date.now()}`;
+  await page.selectOption('#feedback-kind', 'idea');
+  await page.fill('#feedback-title', title);
+  await page.fill('#feedback-body', 'Stored by the UI check.');
+  const posted = page.waitForResponse(r => r.url().endsWith('/api/feedback') && r.request().method() === 'POST');
+  await page.click('#feedback-send');
+  const response = await posted;
+  await page.locator('.feedback-modal').waitFor({ state: 'detached' });
+  check('sending feedback posts it and closes the dialog', response.status() === 201);
+  check('feedback confirms with a toast', (await lastToast()).includes('Thanks'));
+  const listed = await ctx.request.get(`${BASE}/api/admin/feedback`, {
+    headers: { authorization: `Bearer ${auth.token}` },
+  });
+  const { feedback = [] } = await listed.json().catch(() => ({ feedback: [] }));
+  const row = feedback.find(f => f.title === title);
+  check('the feedback lands in the database for admins',
+    Boolean(row) && row.kind === 'idea' && row.status === 'new' && row.username === USER,
+    JSON.stringify(row ?? null));
+  check('no JS errors (feedback)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── sign-in actually submits (a hidden required field used to kill it) ───
 {
   // no token: this is the real login screen, policy fetch included

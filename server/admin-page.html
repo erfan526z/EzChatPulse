@@ -113,6 +113,15 @@
     </table>
 
     <div class="toolbar" style="margin:18px 0 8px">
+      <strong style="font-size:14px">Feedback</strong>
+      <span class="muted" id="feedback-count" style="font-size:12px"></span>
+    </div>
+    <table>
+      <thead><tr><th>When</th><th>From</th><th>Type</th><th>Title &amp; details</th><th>Status</th></tr></thead>
+      <tbody id="feedback-rows"></tbody>
+    </table>
+
+    <div class="toolbar" style="margin:18px 0 8px">
       <strong style="font-size:14px">Storage limits</strong>
       <span class="muted" style="font-size:12px">global defaults, per-user overrides below</span>
     </div>
@@ -357,6 +366,63 @@
     });
   }
 
+  // ── feedback ─────────────────────────────────────────────────────────
+  async function loadFeedback() {
+    const { feedback } = await api('/api/admin/feedback');
+    const fresh = feedback.filter((f) => f.status === 'new').length;
+    $('#feedback-count').textContent = feedback.length
+      ? `${feedback.length} total · ${fresh} new`
+      : '';
+    const tbody = $('#feedback-rows');
+    tbody.innerHTML = '';
+    if (!feedback.length) {
+      tbody.innerHTML = '<tr><td colspan="5" class="muted" style="padding:10px 8px">No feedback yet.</td></tr>';
+      return;
+    }
+    for (const f of feedback) {
+      const tr = document.createElement('tr');
+      const when = document.createElement('td');
+      when.textContent = new Date(f.createdAt).toLocaleString();
+      const from = document.createElement('td');
+      from.textContent = '@' + f.username;
+      const kind = document.createElement('td');
+      kind.textContent = f.kind;
+      const details = document.createElement('td');
+      const head = document.createElement('div');
+      head.textContent = f.title;
+      head.style.fontWeight = '600';
+      const body = document.createElement('div');
+      body.className = 'muted';
+      body.style.fontSize = '12px';
+      body.style.whiteSpace = 'pre-wrap';
+      body.style.maxWidth = '46rem';
+      body.textContent = f.body;
+      details.append(head, body);
+      const statusCell = document.createElement('td');
+      const select = document.createElement('select');
+      for (const value of ['new', 'triaged', 'done']) {
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        select.appendChild(option);
+      }
+      select.value = f.status;
+      select.onchange = async () => {
+        try {
+          await api('/api/admin/feedback/' + f.id, { method: 'POST', body: JSON.stringify({ status: select.value }) });
+          toast('Feedback #' + f.id + ' → ' + select.value);
+          await loadFeedback();
+        } catch (e) {
+          toast(e.message, true);
+          await loadFeedback();
+        }
+      };
+      statusCell.appendChild(select);
+      tr.append(when, from, kind, details, statusCell);
+      tbody.appendChild(tr);
+    }
+  }
+
   // ── storage limits ───────────────────────────────────────────────────
   const MB = 1048576;
   const toMB = (bytes) => String(Math.round((bytes / MB) * 100) / 100);
@@ -471,6 +537,7 @@
       await loadStats();
       await loadBackups();
       await loadUsers();
+      await loadFeedback();
       await loadQuota();
       await loadSystem();
     } catch (e) {

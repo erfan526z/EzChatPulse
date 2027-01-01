@@ -248,6 +248,12 @@ export const api = {
     usage: { keptBytes: number; keptLimitBytes: number; temporaryBytes: number; temporaryLimitBytes: number };
   }>('/api/library'),
   keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
+  feedback: (input: { kind: string; title: string; body: string }) =>
+    request<{ id: number }>('/api/feedback', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(input),
+    }),
   saveToCloud: (fileId: number) => request<{ file: FileDTO; added: boolean }>('/api/library/save', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

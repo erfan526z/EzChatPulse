@@ -15,6 +15,7 @@ import notificationRoutes from './api/notification_routes.js';
 import { mountClientRoutes } from './api/client_routes.js';
 import adminRoutes from './api/admin_routes.js';
 import captchaRoutes from './api/captcha_routes.js';
+import feedbackRoutes from './api/feedback_routes.js';
 import { handleConnection } from './ws/handler.js';
 import { flushAll } from './presence.js';
 import { startBackupSchedule } from './services/backup.js';
@@ -51,6 +52,7 @@ app.use('/api', fileRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/users', userRoutes);
 app.use('/api/captcha', captchaRoutes);
+app.use('/api', feedbackRoutes);
 app.use('/api/admin', adminRoutes);
 
 // Admin console: served only to a browser with a valid admin session cookie;

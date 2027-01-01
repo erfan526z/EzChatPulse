@@ -4,6 +4,7 @@ import { pushBackLayer } from './back-stack';
 import { avatarEl } from './format';
 import { openSettings } from './settings';
 import { openLibrary } from './library';
+import { openFeedbackDialog } from './feedback';
 import { openCreateGroupModal } from './group';
 import { confirmDialog } from './toast';
 import { logout as signOut } from '../push';
@@ -122,6 +123,10 @@ export function openDrawer(host: HTMLElement): void {
     navButton('cloud', 'My cloud', () => {
       closeDrawer();
       openLibrary();
+    }),
+    navButton('edit', 'Feedback', () => {
+      closeDrawer();
+      openFeedbackDialog();
     }),
   );
 

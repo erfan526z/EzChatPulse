@@ -222,6 +222,25 @@ const migrations: Array<{ version: number; up: (db: Db) => void }> = [
     },
   },
   { version: 18, up: installNotifications },
+  {
+    version: 19,
+    up(db) {
+      // User feedback from the "Feedback" dialog. Rows just sit here for the
+      // admin console; nothing reads them on the user's behalf.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS feedback (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER NOT NULL REFERENCES users(id),
+          kind TEXT NOT NULL CHECK (kind IN ('bug', 'idea', 'other')),
+          title TEXT NOT NULL,
+          body TEXT NOT NULL,
+          status TEXT NOT NULL DEFAULT 'new' CHECK (status IN ('new', 'triaged', 'done')),
+          created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS feedback_created ON feedback (created_at DESC);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Db): void {
