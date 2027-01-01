@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name" translatable="false">EzChatPulse</string>
+    <color name="background">#111a2f</color>
+</resources>

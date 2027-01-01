@@ -1,5 +1,7 @@
 import { api } from './api';
+import { clientInBackground, isShell, watchInitialAndroidBack } from './client';
 import { store } from './store';
+import type { UIChat } from './types';
 import { pushBackLayer } from './ui/back-stack';
 import { socket } from './ws';
 
@@ -57,14 +59,20 @@ export async function resyncAfterReconnect(): Promise<void> {
       }
       for (const m of newest) store.addMessage(chatId, m, 'append');
     }
-    const last = highest();
-    if (last > 0 && store.activeChat() === active) {
-      active.unread = 0;
-      store.touch();
-      socket.send({ t: 'read', cid: chatId, msgId: last });
-    }
+    if (store.activeChat() === active) markActiveRead();
   } catch (err) {
     console.warn('resync: messages failed', err);
+  }
+}
+
+export function markActiveRead(): void {
+  const chat = store.activeChat();
+  if (!chat || clientInBackground() || (isShell && store.state.connection !== 'online')) return;
+  const last = chat.messages.reduce((id, message) => Math.max(id, message.id), 0);
+  if (last > 0) {
+    chat.unread = 0;
+    socket.send({ t: 'read', cid: chat.id, msgId: last });
+    store.touch();
   }
 }
 
@@ -91,8 +99,12 @@ function revealMessage(id: number): void {
   window.setTimeout(() => el.classList.remove('flash'), 1600);
 }
 
+// A live notification can put messages in an unopened chat. Those messages
+// alone do not constitute its first page of history.
+const historyLoaded = new WeakSet<UIChat>();
+
 /**
- * Open a chat: load its first history page if empty, then mark as read.
+ * Open a chat: load its first history page once, then mark as read.
  * With `around`, load the window containing that message instead — that is how
  * a search hit is opened when the message is older than the newest page.
  */
@@ -103,6 +115,7 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
       chatLayer = null;
       store.setActiveChat(null);
     });
+    watchInitialAndroidBack();
   }
   store.setActiveChat(chatId);
   const chat = store.state.chats.get(chatId);
@@ -111,6 +124,7 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
   if (around !== undefined) {
     const { messages } = await api.messagesAround(chatId, around);
     chat.messages = messages;
+    historyLoaded.add(chat);
     chat.hasMore = true; // there is older history above the window
     store.touch();
     // the pane renders from the store on the next frame
@@ -118,13 +132,8 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
     return;
   }
 
-  if (chat.messages.length === 0) await loadMore(chatId);
-  const last = chat.messages[chat.messages.length - 1];
-  if (last && last.id > 0) {
-    chat.unread = 0;
-    socket.send({ t: 'read', cid: chatId, msgId: last.id });
-    store.touch();
-  }
+  if (!historyLoaded.has(chat)) await loadMore(chatId);
+  if (store.activeChat() === chat) markActiveRead();
 }
 
 /** Page cursors already fetched per chat: scrolling up and down again must not
@@ -148,6 +157,7 @@ export async function loadMore(chatId: number, before?: number): Promise<void> {
   store.touch();
   try {
     const { messages } = await api.messages(chatId, before);
+    if (before === undefined) historyLoaded.add(chat);
     // API returns newest-first. First page: reverse then append → chronological.
     // Older pages: prepend each as-is — unshift reverses iteration order, so the
     // block lands chronological. (Reverse + prepend would double-reverse it.)

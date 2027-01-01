@@ -12,6 +12,7 @@ import userRoutes from './api/user_routes.js';
 import chatRoutes from './api/chat_routes.js';
 import fileRoutes from './api/file_routes.js';
 import notificationRoutes from './api/notification_routes.js';
+import { mountClientRoutes } from './api/client_routes.js';
 import adminRoutes from './api/admin_routes.js';
 import captchaRoutes from './api/captcha_routes.js';
 import { handleConnection } from './ws/handler.js';
@@ -43,6 +44,7 @@ app.get('/api/health', (_req, res) => {
 });
 
 // Routes
+mountClientRoutes(app);
 app.use('/api', authRoutes);
 app.use('/api', chatRoutes);
 app.use('/api', fileRoutes);

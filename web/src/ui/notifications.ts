@@ -1,5 +1,7 @@
 import { store } from '../store';
 import { authedFileUrl } from '../api';
+import { isDesktop } from '../client';
+import { closeDesktopNotice, closeDesktopNotices, desktopNotice } from './desktop-notifications';
 import { disablePush, syncPush, updatePushSound } from '../push';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
@@ -52,7 +54,10 @@ export function notifyPrefs(): NotifyPrefs {
 
 export function setNotifyPrefs(patch: Partial<NotifyPrefs>): NotifyPrefs {
   prefs = { ...prefs, ...patch };
-  if (patch.enabled === false) void disablePush().catch(() => {});
+  if (patch.enabled === false) {
+    closeDesktopNotices();
+    void disablePush().catch(() => {});
+  }
   if (patch.sound) void updatePushSound(patch.sound !== 'os').catch(() => {});
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
@@ -74,7 +79,7 @@ let registrationPromise: Promise<ServiceWorkerRegistration | null> | null = null
 export function ensureNotifications(): Promise<ServiceWorkerRegistration | null> {
   if (!registrationPromise) {
     registrationPromise = (async () => {
-      if (!('serviceWorker' in navigator)) return null;
+      if (isDesktop || !('serviceWorker' in navigator)) return null;
       try {
         registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         return registration;
@@ -261,6 +266,16 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
   if (notifyPermission() !== 'granted') return;
   if (someoneElseIsViewing(chat.id)) return;
 
+  const sender = senderOf(chat, msg);
+  const isGroup = chat.type === 'group';
+  const title = isGroup ? (chat.name ?? 'Group') : (sender?.displayName ?? 'New message');
+  const media = msg.kind === 'image' ? 'Photo' : msg.kind === 'file' ? 'File' : null;
+  const preview = media ?? msg.text ?? '';
+  if (isDesktop) {
+    if (desktopNotice(chat.id, title, prefs.showText ? preview : '', prefs.sound !== 'os') && prefs.sound === 'tab') ding();
+    return;
+  }
+
   const reg = registration ?? (await ensureNotifications());
   if (!reg) return;
 
@@ -277,12 +292,6 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
   const count = previous + 1;
   counts.set(chat.id, count);
 
-  const sender = senderOf(chat, msg);
-  const isGroup = chat.type === 'group';
-  const title = isGroup ? (chat.name ?? 'Group') : (sender?.displayName ?? 'New message');
-
-  const media = msg.kind === 'image' ? 'Photo' : msg.kind === 'file' ? 'File' : null;
-  const preview = media ?? msg.text ?? '';
   const body =
     count > 1 || !prefs.showText
       ? `${count} new message${count === 1 ? '' : 's'}`
@@ -311,6 +320,7 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
 
 /** Close this conversation's notification — you are looking at it now. */
 export async function closeForChat(chatId: number): Promise<void> {
+  if (isDesktop) return closeDesktopNotice(chatId);
   counts.delete(chatId);
   const reg = registration ?? (await ensureNotifications());
   if (!reg || typeof reg.getNotifications !== 'function') return;
@@ -335,7 +345,8 @@ export function initNotifications(): void {
   started = true;
 
   const userId = store.state.session?.user.id;
-  if (userId) void ensureNotifications().then(() =>
+  if (isDesktop) window.addEventListener('pagehide', closeDesktopNotices);
+  else if (userId) void ensureNotifications().then(() =>
     syncPush(userId, prefs.enabled && notifyPermission() === 'granted')).catch(() => {});
 
   if (typeof BroadcastChannel !== 'undefined') {

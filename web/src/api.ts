@@ -1,4 +1,6 @@
 import type { ChatDTO, ChatSummary, FileDTO, Lifetime, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
+import { getToken, isDesktop } from './client';
+export { getToken, setToken } from './client';
 
 export interface AudioTrack {
   fileId: number;
@@ -6,16 +8,12 @@ export interface AudioTrack {
   sender: string;
 }
 
-const TOKEN_KEY = 'chatpulse.token';
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
-}
-
-export function setToken(t: string | null): void {
-  if (t) localStorage.setItem(TOKEN_KEY, t);
-  else localStorage.removeItem(TOKEN_KEY);
-}
+// Desktop hosts use bearer authentication only. Keep the browser's admin
+// cookie out of the dedicated application profile.
+const credentials = isDesktop ? 'omit' : 'same-origin';
+// Keep private desktop attachments in the window's blob cache. An immutable
+// HTTP cache entry can otherwise be reused after a different account signs in.
+const fileCache = isDesktop ? 'no-store' : 'default';
 
 export class ApiError extends Error {
   constructor(
@@ -61,7 +59,7 @@ export function forgetFile(id: number): void {
 /** With cache=false the caller owns the object URL and must revoke it on close. */
 export async function authedFileUrl(url: string, cache = true): Promise<string> {
   if (!cache) {
-    const res = await fetch(url, { headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(url, { credentials, cache: fileCache, headers: { authorization: `Bearer ${getToken()}` } });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
     return URL.createObjectURL(await res.blob());
   }
@@ -73,7 +71,9 @@ export async function authedFileUrl(url: string, cache = true): Promise<string> 
 
   const controller = new AbortController();
   const job = (async () => {
-    const res = await fetch(url, { signal: controller.signal, headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(url, {
+      credentials, cache: fileCache, signal: controller.signal, headers: { authorization: `Bearer ${getToken()}` },
+    });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
     const blob = await res.blob();
     controller.signal.throwIfAborted();
@@ -91,7 +91,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...((options.headers as Record<string, string>) ?? {}) };
   const token = getToken();
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { credentials, ...options, headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(res.status, (body as { error?: string }).error ?? res.statusText, body as Record<string, unknown>);
@@ -152,7 +152,7 @@ export const api = {
         ...(captcha ? { captchaToken: captcha.token, captchaAnswer: captcha.answer } : {}),
       }),
     }),
-  me: () => request<{ user: UserDTO; requireVerifiedEmail?: boolean }>('/api/me'),
+  me: (signal?: AbortSignal) => request<{ user: UserDTO; requireVerifiedEmail?: boolean }>('/api/me', { signal }),
   notifications: () => request<NotificationSettings>('/api/notifications'),
   digest: (digest: Digest) => request<NotificationSettings>('/api/notifications/digest', {
     method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }),
@@ -249,11 +249,14 @@ export const api = {
   }>('/api/library'),
   keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
   deleteFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
-  upload: (file: File, onProgress?: (pct: number) => void, lifetime: Lifetime = 'kept') =>
-    new Promise<{ file: FileDTO }>((resolve, reject) => {
-      const fd = new FormData();
-      fd.append('lifetime', lifetime);
-      fd.append('file', file);
+  upload(file: File, onProgress?: (pct: number) => void, lifetime: Lifetime = 'kept') {
+    const fd = new FormData();
+    fd.append('lifetime', lifetime);
+    fd.append('file', file);
+    // Same-origin XHR always accepts cookies, even with withCredentials=false.
+    // Use the cookie-free fetch path in a desktop profile, including for admins.
+    if (isDesktop) return request<{ file: FileDTO }>('/api/upload', { method: 'POST', body: fd });
+    return new Promise<{ file: FileDTO }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/upload');
       const token = getToken();
@@ -276,5 +279,6 @@ export const api = {
       };
       xhr.onerror = () => reject(new ApiError(0, 'Network error'));
       xhr.send(fd);
-    }),
+    });
+  },
 };

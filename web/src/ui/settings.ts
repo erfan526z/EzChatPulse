@@ -1,4 +1,5 @@
 import { api, setToken } from '../api';
+import { isDesktop } from '../client';
 import { logout, syncPush } from '../push';
 import { offlineNotifications } from './offline-notifications';
 import { icon, setIcon, setIconLabel } from './icons';
@@ -690,7 +691,8 @@ export function openSettings(): void {
         : permission === 'unsupported'
           ? 'This browser has no notification support.'
           : prefs.enabled
-            ? 'Live alerts appear when you’re away from a conversation.'
+            ? isDesktop ? 'Live alerts work while the app is running, including in the tray.'
+              : 'Live alerts appear when you’re away from a conversation.'
             : '';
     notifyHint.style.display = notifyHint.textContent ? '' : 'none';
     offline.paint();

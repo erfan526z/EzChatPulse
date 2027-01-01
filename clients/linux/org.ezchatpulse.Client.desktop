@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=EzChatPulse
+Comment=Open your conversations
+Exec=ezchatpulse
+Icon=ezchatpulse
+Terminal=false
+Categories=Network;Chat;InstantMessaging;
+StartupNotify=true
+StartupWMClass=EzChatPulse

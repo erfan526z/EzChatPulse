@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import bcrypt from 'bcryptjs';
 import sharp from 'sharp';
 import { config } from '../src/config.js';
-import { openDb } from '../src/db.js';
+import { openDb, setSetting } from '../src/db.js';
 import { storeUpload } from '../src/services/files.js';
 import { ensureThumb } from '../src/services/thumbs.js';
 
@@ -118,6 +118,21 @@ function main(): void {
 
     // ── chat 1: Jack, one unread, message a few minutes ago ─────────────
     const cJack = privateChat(me, jack, now - 9 * DAY);
+    if (process.env.DEMO_UI_CHECK === '1') {
+      // Reproduce the registration and late-thumbnail scenarios on fresh CI
+      // databases. Leave the normal development playground unchanged.
+      setSetting(db, 'require_verified_email', 'true');
+      db.prepare("UPDATE users SET email = username || '@example.invalid', email_verified = 1").run();
+      const buffer = await photoPng(250);
+      const shot = storeUpload(db, jack, {
+        originalname: 'sketch.png', mimetype: 'image/png', size: buffer.length, buffer,
+      });
+      for (let i = 0; i < 22; i++) {
+        const image = i === 6 || i === 15;
+        insMsg.run(cJack, image || i % 2 ? jack : me, image ? 'image' : 'text',
+          `Sketch ${i + 1}`, image ? shot.id : null, now - (55 - i) * MIN);
+      }
+    }
     insMsg.run(cJack, me, 'text', 'Hey, did you see the sketch?', null, now - 26 * MIN);
     insMsg.run(cJack, jack, 'text', 'Yes! The bubbles look great', null, now - 25 * MIN);
     insMsg.run(cJack, jack, 'text', 'Hey!', null, now - 3 * MIN);

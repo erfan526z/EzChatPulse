@@ -1,4 +1,5 @@
 import { api, ApiError, type Digest, type NotificationSettings } from '../api';
+import { isDesktop } from '../client';
 import { disablePush, enablePush, pushEnabled } from '../push';
 import { ensureNotifications, notifyPermission, notifyPrefs } from './notifications';
 import { toast } from './toast';
@@ -36,7 +37,9 @@ export function offlineNotifications(userId: number, { card, row, toggle }: Cont
   });
   const mailRow = row('Email digest', 'Loading…', choices);
   mailRow.classList.add('stack');
-  const root = card(pushRow, mailRow);
+  // Desktop clients receive live notifications from the tray. Their system
+  // engines cannot register a background Web Push subscription.
+  const root = isDesktop ? card(mailRow) : card(pushRow, mailRow);
   root.id = 'set-offline-notifications';
   root.hidden = true;
 

@@ -35,3 +35,15 @@ npm-debug.log*
 .DS_Store
 .idea/
 .vscode/
+
+# Native client build output, local SDK settings and signing material
+clients/android/.gradle/
+clients/android/build/
+clients/android/local.properties
+clients/windows/bin/
+clients/windows/obj/
+clients/**/__pycache__/
+*.keystore
+*.jks
+*.pfx
+*.p12

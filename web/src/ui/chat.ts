@@ -1,4 +1,5 @@
 import { api, authedFileUrl } from '../api';
+import { isDesktop } from '../client';
 import { store } from '../store';
 import { socket } from '../ws';
 import { closeActiveChat, loadMore } from '../actions';
@@ -853,6 +854,7 @@ export function mountChatPane(): void {
   const fileInput = $('#file-input') as HTMLInputElement;
   const progressWrap = $('#upload-progress') as HTMLDivElement;
   const progressBar = $('#upload-bar') as HTMLDivElement;
+  if (isDesktop) progressBar.classList.add('indeterminate');
   const emojiPanel = mountEmojiPanel(input, composerEl);
 
   // ── reply state ───────────────────────────────────────────────────────
@@ -1144,7 +1146,7 @@ export function mountChatPane(): void {
       toast(err instanceof Error ? err.message : 'Upload failed', 'error');
     } finally {
       progressWrap.classList.add('hidden');
-      progressBar.style.width = '0%';
+      progressBar.style.removeProperty('width');
     }
   }
 

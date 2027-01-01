@@ -80,8 +80,19 @@ const browser = await chromium.launch({
   args: ['--no-proxy-server'],
 });
 
+// A long-running Vite server appends ?t=... after an edit. Importing the
+// unversioned path would create a second store or disconnected ChatSocket.
+function installModuleHelper() {
+  window.appModule = path => {
+    const url = new URL(`/src/${path}.ts`, location.href).href;
+    const loaded = performance.getEntriesByType('resource').find(r => r.name === url || r.name.startsWith(url + '?'));
+    return import(loaded?.name ?? url);
+  };
+}
+
 async function session(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(installModuleHelper);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -287,6 +298,372 @@ const openChat = async (page, name) => {
 }
 
 
+// ── native clients: hosted desktop window and Android browser session ───
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 1080, height: 760 },
+    userAgent: 'Mozilla/5.0 EzChatPulseDesktop/1',
+  });
+  await ctx.addInitScript(installModuleHelper);
+  const errors = [];
+  ctx.on('page', p => p.on('pageerror', e => errors.push(e.message)));
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    window.notices = [];
+    window.activations = [];
+    window.chrome.webview = { postMessage: value => window.activations.push(value) };
+    window.Notification = class {
+      static permission = 'granted';
+      constructor(title, options) {
+        Object.assign(this, { title, ...options, closed: false });
+        window.notices.push(this);
+      }
+      close() { this.closed = true; this.onclose?.(); }
+    };
+  });
+  const versions = [];
+  await ctx.route('**/api/client-info', route => {
+    versions.push(route.request().headers().authorization);
+    return route.continue();
+  });
+  await page.goto(BASE);
+  const remember = page.locator('#remember-client');
+  await remember.waitFor();
+  check('desktop sign-in defaults to a window session and fits the card', !await remember.isChecked() &&
+    await remember.evaluate(el => el.closest('form').scrollWidth <= el.closest('form').clientWidth));
+  const login = async (target, keep) => {
+    await target.fill('#f-username', USER);
+    await target.fill('#f-password', PASS);
+    await target.locator('#remember-client').setChecked(keep);
+    await target.click('#login-submit');
+    await target.waitForSelector('.chat-item');
+  };
+  await login(page, false);
+  check('desktop login does not leave a persistent bearer token or admin cookie',
+    await page.evaluate(() => !!sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token'))
+    && (await ctx.cookies()).length === 0);
+  check('desktop clears the password and keeps the selected token lifetime on refresh',
+    await page.evaluate(async () => {
+      const { getToken, setToken } = await window.appModule('client');
+      setToken(getToken());
+      return !document.querySelector('#f-password').value && !!sessionStorage.getItem('chatpulse.token') &&
+        !localStorage.getItem('chatpulse.token');
+    }));
+  const uploaded = await page.evaluate(async () => {
+    const { api, authedFileUrl, forgetFile } = await window.appModule('api');
+    const body = 'desktop upload ' + crypto.randomUUID();
+    const { file } = await api.upload(new File([body], 'test.txt', { type: 'text/plain' }), undefined, 'temporary');
+    const original = window.fetch;
+    let policy;
+    window.fetch = (url, opts) => {
+      if (url === file.url) policy = opts.cache;
+      return original(url, opts);
+    };
+    try {
+      const content = await (await fetch(await authedFileUrl(file.url))).text();
+      return { correct: file.temporary && content === body, policy };
+    } finally { window.fetch = original; forgetFile(file.id); await api.deleteFile(file.id); }
+  });
+  check('an authenticated desktop upload and download leave no browser admin cookie',
+    uploaded.correct && (await ctx.cookies()).length === 0);
+  check('desktop attachments stay out of the persistent HTTP cache', uploaded.policy === 'no-store');
+  await page.reload();
+  await page.waitForSelector('.chat-item');
+  check('desktop can reload in place and the version probe sends no session',
+    versions.length === 2 && versions.every(v => !v));
+  await page.click('#btn-me');
+  await page.waitForSelector('#set-offline-notifications:not([hidden])');
+  check('desktop offers digests and tray notifications without a browser push toggle',
+    await page.locator('[data-digest=off]').isVisible() && await page.locator('#set-push').count() === 0);
+  await page.getByLabel('Notifications on this device').click();
+  await page.locator('[data-sound=silent]').click();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.settings-screen', { state: 'detached' });
+  const result = await page.evaluate(async () => {
+    const { notifyMessage, setNotifyPrefs } = await window.appModule('ui/notifications');
+    const { store } = await window.appModule('store');
+    const chat = [...store.state.chats.values()].find(c => c.name === 'Our Group');
+    const message = { text: 'synthetic preview', kind: 'text', senderId: -1 };
+    await notifyMessage(chat, message);
+    await notifyMessage(chat, message);
+    const [first, second] = window.notices;
+    second.onclick();
+    setNotifyPrefs({ showText: false });
+    await notifyMessage(chat, message);
+    const third = window.notices[2];
+    setNotifyPrefs({ enabled: false });
+    return {
+      merged: first.closed && first.body === message.text && second.body === '2 new messages' && second.silent,
+      opened: second.closed && store.state.activeChatId === chat.id,
+      private: third.body === '1 new message' && third.closed,
+    };
+  });
+  check('desktop merges a burst and preserves silent mode', result.merged);
+  check('clicking the desktop notification opens its conversation', result.opened);
+  check('activation sends only the fixed restore message to WebView2',
+    await page.evaluate(() => JSON.stringify(window.activations) === '["ezchatpulse:activate"]'));
+  check('desktop hides previews on request and clears notices on opt-out', result.private);
+  // Replay an already delivered message instead of relying on the order of the
+  // demo data. Never forward a test read receipt to the server.
+  await page.waitForSelector('.msg-row');
+  await page.fill('#msg-input', 'session-only draft');
+  await page.waitForFunction(() => Object.keys(sessionStorage).some(k => k.startsWith('chatpulse.drafts.v1.')));
+  check('default desktop drafts stay in the window and are private to the signed-in account',
+    await page.evaluate(async () => {
+      const { getDraft, useDesktopDrafts } = await window.appModule('ui/drafts');
+      const { store } = await window.appModule('store');
+      const id = store.state.session.user.id;
+      const chatId = store.state.activeChatId;
+      useDesktopDrafts(id + 1, sessionStorage);
+      const other = getDraft(chatId);
+      useDesktopDrafts(id, sessionStorage);
+      return other === undefined && getDraft(chatId)?.text === 'session-only draft' &&
+        !Object.keys(localStorage).some(k => k.startsWith('chatpulse.drafts.'));
+    }));
+  const tray = await page.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    const { api } = await window.appModule('api');
+    const { setNotifyPrefs } = await window.appModule('ui/notifications');
+    const chat = [...store.state.chats.values()].find(c => store.chatTitle(c) === 'Sina');
+    const { messages } = await api.messages(chat.id);
+    const msg = messages.find(m => m.senderId !== store.state.session.user.id);
+    const send = socket.send;
+    const reads = [];
+    socket.send = m => { if (m.t === 'read') reads.push(m); };
+    try {
+      setNotifyPrefs({ enabled: true });
+      socket.dispatch({ t: 'msg.new', msg });
+      window.notices.at(-1).onclick();
+      const deadline = performance.now() + 4000;
+      while (chat.loadingHistory && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+      const history = store.activeChat() === chat && chat.messages.length === messages.length && messages.length > 1;
+      reads.length = 0;
+      const before = chat.unread;
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+      socket.dispatch({ t: 'msg.new', msg });
+      const notice = window.notices.at(-1);
+      const held = !reads.length && chat.unread === before + 1 && !notice.closed;
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      window.dispatchEvent(new Event('focus'));
+      return { history, held, restored: chat.unread === 0 && reads.length === 1 && reads[0].cid === chat.id && notice.closed };
+    } finally {
+      socket.send = send;
+      delete document.hasFocus;
+      setNotifyPrefs({ enabled: false });
+    }
+  });
+  check('opening an incoming notice loads the rest of the conversation', tray.history);
+  check('a background desktop window leaves new messages unread', tray.held);
+  check('restoring the active conversation clears its notice and acknowledges it', tray.restored);
+  await page.close();
+  const again = await ctx.newPage();
+  await again.goto(BASE);
+  await again.waitForSelector('#login-submit');
+  check('quitting the default desktop session requires a fresh login',
+    await again.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  await login(again, true);
+  await openChat(again, 'Our Group');
+  check('the next sign-in has no draft from the closed window', await again.inputValue('#msg-input') === '');
+  await again.fill('#msg-input', 'remembered desktop draft');
+  await again.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('chatpulse.drafts.v1.')));
+  await again.close();
+  const remembered = await ctx.newPage();
+  await remembered.goto(BASE);
+  await remembered.waitForSelector('.chat-item');
+  check('remembering a desktop session survives a new window', await remembered.evaluate(() =>
+    !!localStorage.getItem('chatpulse.token') && !sessionStorage.getItem('chatpulse.token')));
+  await openChat(remembered, 'Our Group');
+  check('a remembered desktop session restores its draft', await remembered.inputValue('#msg-input') === 'remembered desktop draft');
+  await remembered.route('**/api/me', r => r.fulfill({ status: 503 }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('temporary server failure preserves a remembered desktop session',
+    await remembered.evaluate(() => !!localStorage.getItem('chatpulse.token')));
+  await remembered.unroute('**/api/me');
+  await remembered.click('#login-view [role=alert] button');
+  await remembered.waitForSelector('.chat-item');
+  await remembered.click('#btn-me');
+  await remembered.click('#set-account .danger');
+  await remembered.waitForSelector('#login-submit');
+  check('desktop logout clears both session stores', await remembered.evaluate(() =>
+    !localStorage.getItem('chatpulse.token') && !sessionStorage.getItem('chatpulse.token')));
+  await remembered.route('**/api/client-info', route => route.abort());
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('a failed compatibility request offers a retry without showing a login form',
+    await remembered.locator('#login-view [role=alert] button').isVisible() && !await remembered.locator('#login-form').count());
+  await remembered.route('**/api/client-info', route => route.fulfill({ json: {
+    apiVersions: [1], minimumShell: { desktop: 2, android: 1 },
+  } }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('a required shell upgrade is explained before collecting credentials',
+    /update/i.test(await remembered.innerText('#login-view')) && !await remembered.locator('#f-password').count());
+  await remembered.route('**/api/client-info', route => route.fulfill({ status: 404 }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-form');
+  check('a server predating version discovery still opens in the desktop app',
+    await remembered.locator('#remember-client').isVisible());
+  await remembered.evaluate(() => localStorage.setItem('chatpulse.token', 'expired-test-session'));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-submit');
+  check('a 401 clears an expired desktop token and offers sign-in',
+    await remembered.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  await remembered.evaluate(token => sessionStorage.setItem('chatpulse.token', token), auth.token);
+  await remembered.reload();
+  await remembered.waitForSelector('.chat-item');
+  await remembered.route('**/api/me', route => route.fulfill({ status: 401 }));
+  await remembered.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await remembered.waitForSelector('#login-submit');
+  check('restoring a desktop window rechecks a session revoked while it was in the tray',
+    await remembered.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  check('no JS errors (desktop client)', !errors.length, errors.join(' | '));
+  await ctx.close();
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.addInitScript(installModuleHelper);
+  const mobile = await phone.newPage();
+  mobile.on('pageerror', e => errors.push(e.message));
+  const chats = await (await fetch(`${BASE}/api/chats`, { headers: { authorization: `Bearer ${auth.token}` } })).json();
+  const group = chats.chats.find(c => c.name === 'Our Group');
+  await mobile.goto(BASE);
+  await mobile.waitForSelector('#login-submit');
+  check('the normal phone sign-in screen stays unchanged', !await mobile.locator('#remember-client').count());
+  await mobile.setViewportSize({ width: 390, height: 397 });
+  await mobile.focus('#f-password');
+  check('the keyboard-height Android sign-in view keeps the primary button in reach',
+    await mobile.evaluate(() => document.querySelector('#login-submit').getBoundingClientRect().bottom <= innerHeight));
+  await mobile.locator('[data-tab=register]').click();
+  await mobile.locator('#login-submit').scrollIntoViewIfNeeded();
+  check('the longer signup form scrolls above the Android keyboard', await mobile.evaluate(() =>
+    document.querySelector('#login-view').scrollTop > 0 &&
+    document.querySelector('#login-submit').getBoundingClientRect().bottom <= innerHeight + 1));
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.evaluate(token => localStorage.setItem('chatpulse.token', token), auth.token);
+  await mobile.goto(`${BASE}/?open=${group.id}&client=android-v1`);
+  await mobile.waitForSelector('.msg-row');
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  check('Android shares the site session and consumes the chat link without losing the client version',
+    /Our Group/.test(await mobile.innerText('#chat-header')) && new URL(mobile.url()).search === '?client=android-v1');
+  check('the Android conversation fits 390 × 844 including the composer', await mobile.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth && document.querySelector('#composer').getBoundingClientRect().bottom <= innerHeight + 1));
+  check('an Android chat left in the background stays unread until the app is visible', await mobile.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    const chat = store.activeChat();
+    const incoming = chat.messages.find(m => m.senderId !== store.state.session.user.id);
+    const start = chat.unread;
+    const send = socket.send;
+    const reads = [];
+    socket.send = m => { if (m.t === 'read') reads.push(m); };
+    try {
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      socket.dispatch({ t: 'msg.new', msg: incoming });
+      if (chat.unread !== start + 1 || reads.length) return false;
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return chat.unread === 0 && reads.length === 1 && reads[0].cid === chat.id;
+    } finally {
+      delete document.visibilityState;
+      delete document.hasFocus;
+      socket.send = send;
+    }
+  }));
+  // Hold the normal backoff long enough that only foregrounding the activity
+  // can reconnect it. Android often resumes with the previous timer frozen.
+  await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    socket.reconnectDelay = 60_000;
+    socket.ws.close();
+  });
+  await mobile.waitForSelector('.conn-offline', { state: 'attached' });
+  let reopened = 0;
+  mobile.on('websocket', () => { reopened++; });
+  const caughtUp = mobile.waitForResponse(r => r.url().includes(`/api/chats/${group.id}/messages?since=`),
+    { timeout: 8000 });
+  const delayedRead = await mobile.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    store.activeChat().unread = 1;
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+    return store.activeChat().unread === 1 && socket.retryTimer === undefined;
+  });
+  await caughtUp;
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  await mobile.waitForFunction(async () => (await window.appModule('store')).store.activeChat().unread === 0);
+  check('resuming Android starts one immediate reconnect and acknowledges after catch-up', delayedRead && reopened === 1);
+  await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    socket.ws.close();
+  });
+  await mobile.waitForSelector('.conn-offline', { state: 'attached' });
+  const paused = await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    window.dispatchEvent(new Event('online'));
+    const idle = socket.retryTimer === undefined && socket.ws.readyState === WebSocket.CLOSED;
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return idle;
+  });
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  check('a disconnected Android activity defers retries while hidden and reconnects on return', paused && reopened === 2);
+  await mobile.goBack();
+  await mobile.waitForSelector('.chat-item');
+  check('Android back returns to the list', await mobile.locator('#sidebar').isVisible() && !errors.length, errors.join(' | '));
+  // Chrome's Android Back may skip programmatically created history when
+  // an external notification is opened before the first in-page gesture.
+  await mobile.addInitScript(() => {
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false } });
+    const BrowserWatcher = window.CloseWatcher;
+    window.CloseWatcher = class extends BrowserWatcher {
+      constructor(...args) { super(...args); window.chatWatcher = this; }
+    };
+  });
+  await mobile.goto(`${BASE}/?open=${group.id}&client=android-v1`);
+  await mobile.waitForSelector('.msg-row');
+  await mobile.evaluate(() => window.chatWatcher.requestClose());
+  await mobile.waitForSelector('.chat-item');
+  check('the first Android system Back after a notification also stays in the app',
+    await mobile.locator('#sidebar').isVisible() && new URL(mobile.url()).search === '?client=android-v1' &&
+    !errors.length, errors.join(' | '));
+  await mobile.route('**/api/client-info', route => route.fulfill({ json: {
+    apiVersions: [1], minimumShell: { desktop: 1, android: 2 },
+  } }));
+  await mobile.reload();
+  await mobile.waitForSelector('#login-view [role=alert]');
+  check('Android still checks its own minimum version on reload after following a link',
+    /update/i.test(await mobile.innerText('#login-view')) &&
+    await mobile.evaluate(() => !!localStorage.getItem('chatpulse.token')));
+  await mobile.unroute('**/api/client-info');
+  await mobile.reload();
+  await mobile.waitForSelector('.chat-item');
+  const browserTab = await phone.newPage();
+  await browserTab.goto(BASE);
+  await browserTab.waitForSelector('.chat-item');
+  await browserTab.click('#btn-me');
+  await browserTab.click('#set-account .danger');
+  await browserTab.waitForSelector('#login-submit');
+  await mobile.waitForSelector('#login-submit');
+  check('signing out in the browser also closes the Android conversation session',
+    !await mobile.locator('.chat-item').count() && !errors.length, errors.join(' | '));
+  await mobile.evaluate(() => localStorage.setItem('chatpulse.token', 'old-session'));
+  await mobile.route('**/api/me', async route => {
+    await browserTab.evaluate(token => localStorage.setItem('chatpulse.token', token), auth.token);
+    await route.fulfill({ status: 401 });
+  }, { times: 1 });
+  await mobile.reload();
+  await mobile.waitForSelector('.chat-item');
+  check('a delayed rejection of an old session leaves a newer browser login intact',
+    await mobile.evaluate(token => localStorage.getItem('chatpulse.token') === token, auth.token) && !errors.length,
+    errors.join(' | '));
+  await phone.close();
+}
+
 // ── notifications: the "tab is alive" path ────────────────────────────────
 {
   const { ctx, page, errors } = await session(390, 844);
@@ -458,9 +835,9 @@ const openChat = async (page, name) => {
   await page.waitForSelector('#set-push.on:enabled');
   const beforeSync = changes.length;
   await page.evaluate(async () => {
-    const { api } = await import('/src/api.ts');
-    const { store } = await import('/src/store.ts');
-    const { disablePush, syncPush } = await import('/src/push.ts');
+    const { api } = await window.appModule('api');
+    const { store } = await window.appModule('store');
+    const { disablePush, syncPush } = await window.appModule('push');
     const original = api.notifications;
     api.notifications = async () => {
       const current = await original();
@@ -480,8 +857,8 @@ const openChat = async (page, name) => {
   await push.click();
   await page.waitForSelector('#set-push.on:enabled');
   const silentUpdate = await page.evaluate(async () => {
-    const { disablePush, pushEnabled, updatePushSound } = await import('/src/push.ts');
-    const { store } = await import('/src/store.ts');
+    const { disablePush, pushEnabled, updatePushSound } = await window.appModule('push');
+    const { store } = await window.appModule('store');
     const original = Cache.prototype.match;
     let interrupted = false;
     Cache.prototype.match = async function (...args) {
@@ -493,7 +870,7 @@ const openChat = async (page, name) => {
       return current;
     };
     try { await updatePushSound(false); } finally { Cache.prototype.match = original; }
-    const { api } = await import('/src/api.ts');
+    const { api } = await window.appModule('api');
     const settings = await api.notifications();
     return interrupted && !await pushEnabled(store.state.session.user.id, settings.pushPublicKey);
   });
@@ -506,7 +883,7 @@ const openChat = async (page, name) => {
   await push.click();
   await page.waitForSelector('#set-push.on:enabled');
   await page.evaluate(async () => {
-    const { syncPush } = await import('/src/push.ts');
+    const { syncPush } = await window.appModule('push');
     await syncPush(-1, true);
   });
   check('another account cannot inherit an opted-in browser subscription',
@@ -646,7 +1023,7 @@ const openChat = async (page, name) => {
   await page.waitForTimeout(700);
 
   const order = await page.evaluate(async () => {
-    const mod = await import('/src/store.ts');
+    const mod = await window.appModule('store');
     const store = mod.store;
     const chatId = store.state.activeChatId;
     const chat = store.state.chats.get(chatId);
@@ -1474,8 +1851,8 @@ const openChat = async (page, name) => {
   await Promise.all([openChat(a.page, 'Someone'), openChat(b.page, 'Someone')]);
   const prefix = `catch-up-${Date.now()}-`;
   const before = await a.page.evaluate(async () => {
-    const { socket } = await import('/src/ws.ts');
-    const { store } = await import('/src/store.ts');
+    const { socket } = await window.appModule('ws');
+    const { store } = await window.appModule('store');
     const chat = store.activeChat();
     const cursor = Math.max(0, ...chat.messages.map(m => m.id));
     const closed = new Promise(resolve => socket.ws.addEventListener('close', () => resolve(), { once: true }));
@@ -1485,8 +1862,8 @@ const openChat = async (page, name) => {
   });
   const count = 65;
   await b.page.evaluate(async ({ prefix, count }) => {
-    const { socket } = await import('/src/ws.ts');
-    const { store } = await import('/src/store.ts');
+    const { socket } = await window.appModule('ws');
+    const { store } = await window.appModule('store');
     const cid = store.state.activeChatId;
     for (let i = 0; i < count; i++) {
       if (i && i % 25 === 0) await new Promise(resolve => setTimeout(resolve, 1100));
@@ -1497,7 +1874,7 @@ const openChat = async (page, name) => {
   await rows(b.page).nth(count - 1).waitFor();
   check('disconnected client missed more than a page', await rows(a.page).count() === 0);
   const resync = a.page.waitForResponse(r => r.url().endsWith(`/api/chats/${before.chatId}/messages?since=${before.cursor}`));
-  await a.page.evaluate(async () => (await import('/src/ws.ts')).socket.connect());
+  await a.page.evaluate(async () => (await window.appModule('ws')).socket.connect());
   const result = await (await resync).json();
   await rows(a.page).nth(count - 1).waitFor();
   const restored = await rows(a.page).allTextContents();

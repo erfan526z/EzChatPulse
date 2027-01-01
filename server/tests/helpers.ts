@@ -10,6 +10,7 @@ import userRoutes from '../src/api/user_routes.js';
 import chatRoutes from '../src/api/chat_routes.js';
 import fileRoutes from '../src/api/file_routes.js';
 import notificationRoutes from '../src/api/notification_routes.js';
+import { mountClientRoutes } from '../src/api/client_routes.js';
 import adminRoutes from '../src/api/admin_routes.js';
 import captchaRoutes from '../src/api/captcha_routes.js';
 import { handleConnection } from '../src/ws/handler.js';
@@ -40,6 +41,7 @@ export function createTestContext(): Promise<TestContext> {
   app.get('/api/health', (_req, res) => res.json({ ok: true }));
   app.get('/reset', resetPageHandler); // same handler as production
   app.get('/admin', adminPageHandler); // same handler as production
+  mountClientRoutes(app);
   app.use('/api', authRoutes);
   app.use('/api', chatRoutes);
   app.use('/api', fileRoutes);

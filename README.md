@@ -4,7 +4,8 @@ A self-hosted, Telegram-style chat application: real-time messaging over WebSock
 private + group chats, presence (online / last seen), persistent history, media
 sharing, typing indicators, read receipts — served over TLS with a single Node
 process, one SQLite file, and a dependency tree you can read in one sitting.
-Installable as a web app (PWA) on desktop and Android.
+Use it in a browser, install the PWA, or build the [Linux, Windows and Android
+clients](docs/clients.md) for your deployment.
 
 ![CI](https://github.com/erfan526z/EzChatPulse/actions/workflows/ci.yml/badge.svg)
 
@@ -44,6 +45,9 @@ Installable as a web app (PWA) on desktop and Android.
   and hourly or daily email digests for unread messages missed while offline.
   Both are off by default and contain counts only.
 - Installable PWA: manifest, maskable icons, service worker (theme-aware window colour)
+- Linux and Windows: single-instance desktop windows, tray, optional startup at
+  sign-in, system notifications and native file dialogs
+- Android APK: Trusted Web Activity, verified root links and browser-managed Web Push
 - Group info and profile screens share one layout: right column on wide, full screen on phone
 
 **Operations**
@@ -63,7 +67,7 @@ Installable as a web app (PWA) on desktop and Android.
 
 **Client**
 - Dark / light theme, per-account accent (colours + gradients), phone-first layout
-- No framework, vanilla TypeScript + Vite — ~32 KB gzipped JS
+- No framework, vanilla TypeScript + Vite — ~42 KB gzipped JS
 - Icon pack: one inline SVG sprite (25 symbols) with stroke inherited from CSS
 - Works on phones (safe-area insets, `dvh`, floating compose, tap-vs-drag aware context menu)
 
@@ -116,7 +120,8 @@ All via env vars (defaults in parentheses):
 | `MAIL_FROM` | `EzChatPulse <noreply@example.com>` | sender address (must be on a domain verified with your mail provider) |
 | `VAPID_PRIVATE_KEY` | *(empty)* | stable private signing key, base64url; see [setup](docs/notifications.md) |
 | `VAPID_SUBJECT` | *(empty)* | `mailto:` or HTTPS contact for the push provider |
-| `APP_URL` | `https://localhost:8443` | public origin used in email links |
+| `APP_URL` | `http://localhost:8443` | public origin used in email links; set the public HTTPS origin for delivery |
+| `ANDROID_CERT_SHA256` | *(empty)* | public release certificate fingerprint(s) for [Android App Links](docs/clients.md#android-domain-verification) |
 | `CERT_PATH` / `KEY_PATH` | `certs/cert.pem`, `certs/key.pem` | TLS material |
 
 ## Security model
@@ -209,7 +214,10 @@ LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k message
 npm run smoke                  # full auth flow against the live server
 ```
 
-CI (`.github/workflows/ci.yml`) runs build + the full suite on every push and PR.
+CI (`.github/workflows/ci.yml`) builds and tests the web app and server on
+pushes and PRs to `main`. [Client builds and draft releases](docs/clients.md#github-releases)
+also runs the browser suite, packages all three clients and archives the source.
+Version tags prepare a draft for review. Publishing stays manual.
 
 Measured on the development machine (Node 20, SQLite WAL, November 2026):
 
