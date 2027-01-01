@@ -13,16 +13,26 @@ function positiveInt(value) {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-async function showPush(payload) {
+// A provider can release several pending events at once when a phone gets
+// back online. Serialize the read/replace pair so two counts cannot overwrite
+// each other. One failed notification must not block later deliveries.
+let displaying = Promise.resolve();
+function showPush(payload) {
+  const result = displaying.then(() => displayPush(payload));
+  displaying = result.catch(() => {});
+  return result;
+}
+
+async function displayPush(payload) {
   let notice;
   try { notice = payload?.json(); } catch { return; }
   if (!positiveInt(notice?.chatId) || !positiveInt(notice.count) || !notice.device) return;
+  const tag = `chat-${notice.chatId}`;
+  const prior = await self.registration.getNotifications?.({ tag }).catch(() => []);
   const consent = await caches.match('/.chatpulse-push', { cacheName: 'chatpulse-push-v1' });
   if (!consent) return;
   const binding = await consent.json();
   if (binding.device !== notice.device) return;
-  const tag = `chat-${notice.chatId}`;
-  const prior = await self.registration.getNotifications?.({ tag }).catch(() => []);
   const old = prior?.[0]?.data?.count;
   const count = notice.count + (positiveInt(old) ? old : 0);
   await self.registration.showNotification('EzChatPulse', {

@@ -22,11 +22,13 @@ The [setup guide](../notifications.md) covers configuration and privacy.
 - [x] Bind push to the registering session and browser, handle logout and
       account switches, and keep email independent of browser session expiry.
 - [x] Test provider acceptance, retries, stale subscriptions, an overlapping
-      digest and push fallback, and opt-out during a settings refresh.
+      digest and push fallback, and opt-out during settings or sound changes.
+- [x] Detect a lost connection using WebSocket ping/pong, preserve responsive
+      devices and cancel a pending last-seen write when a device reconnects.
 - [x] Exercise count-only notifications with Chromium's service worker push
       event and verify the settings controls at 390 × 844.
 
-`npm test`: **200/200** · `npm run ui:check`: **182/182** · `npm run build`
+`npm test`: **202/202** · `npm run ui:check`: **184/184** · `npm run build`
 and `git diff --check`: passed. The transport tests use synthetic addresses,
 provider responses and an RFC 8291 interoperability vector. Real provider
 delivery needs a configured staging origin, VAPID contact and mail credentials.

@@ -19,7 +19,7 @@ Review #5 against the integration branch so the diff starts after v17. Retarget 
 
 On the integration branch, `npm test` passed 180/180 server tests, `npm run ui:check` passed 166/166 browser checks, and `npm run build` passed. Vite still reports the two pre-existing dynamic import warnings for `toast.ts` and `settings.ts`.
 
-On #5 the same checks passed with 200 server tests and 182 browser checks.
+On #5 the same checks passed with 202 server tests and 184 browser checks on Node 20.
 
 The original checkout passed 167 server tests and 119 browser checks. The browser runs used full Chromium, isolated demo accounts and local media. The existing delayed-thumbnail check needs a scrollable Jack conversation with images. The registration checks use a demo database with email confirmation required and the demo accounts already verified.
 

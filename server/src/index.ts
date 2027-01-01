@@ -151,7 +151,7 @@ wss.on('connection', (ws: WebSocket) => handleConnection(ws));
 let stopNotifications: (() => void) | undefined;
 server.listen(config.port, config.host, () => {
   const db = getDb(); // open the database at startup so failures surface immediately
-  stopNotifications = startNotificationDelivery(db);
+  stopNotifications = startNotificationDelivery(db, wss);
   console.log(`ezchatpulse server listening on https://${config.host}:${config.port}`);
   console.log(`  ws endpoint:   wss://localhost:${config.port}/ws`);
   console.log(`  health check:  https://localhost:${config.port}/api/health`);

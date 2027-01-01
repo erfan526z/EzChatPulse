@@ -18,6 +18,10 @@ function chatIdsFor(userId: number): number[] {
 
 /** Broadcast {t:'presence', online:true} to everyone sharing a chat with userId. */
 export function announceOnline(userId: number): void {
+  // A reconnect cancels the last disconnect's pending write. An old timer
+  // must not overwrite the new session's online state.
+  clearTimeout(pendingFlush.get(userId)?.timer);
+  pendingFlush.delete(userId);
   const payload = JSON.stringify({ t: 'presence', userId, online: true });
   for (const chatId of chatIdsFor(userId)) broadcastPayloadToChat(chatId, payload);
 }
@@ -29,9 +33,11 @@ export function announceOffline(userId: number): void {
 }
 
 function flushLastSeen(userId: number): void {
-  clearTimeout(pendingFlush.get(userId)?.timer);
+  const pending = pendingFlush.get(userId);
+  if (!pending) return;
+  clearTimeout(pending.timer);
   const db = getDb();
-  db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(Date.now(), userId);
+  db.prepare('UPDATE users SET last_seen_at = ? WHERE id = ?').run(pending.at, userId);
   pendingFlush.delete(userId);
 }
 
@@ -42,7 +48,7 @@ function flushLastSeen(userId: number): void {
 export function scheduleLastSeen(userId: number): void {
   if (isOnline(userId)) return; // still connected on another device
   clearTimeout(pendingFlush.get(userId)?.timer);
-  pendingFlush.set(userId, { at: Date.now(), timer: setTimeout(() => flushLastSeen(userId), DEBOUNCE_MS) });
+  pendingFlush.set(userId, { at: Date.now(), timer: setTimeout(() => flushLastSeen(userId), DEBOUNCE_MS).unref() });
 }
 
 /** Force-flush all pending last_seen writes (e.g. on SIGTERM). */

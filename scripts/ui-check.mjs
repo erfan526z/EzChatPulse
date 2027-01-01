@@ -441,6 +441,12 @@ const openChat = async (page, name) => {
   const second = await show(sub.keys.p256dh, 2);
   check('the worker merges bursts into one count per chat',
     second.length === 1 && second[0][1] === '3 new messages', JSON.stringify(second));
+  const concurrent = await worker.evaluate(async device => {
+    await Promise.all([2, 4, 1].map(count => self.showPush({ json: () => ({ device, chatId: 911, count }) })));
+    return (await self.registration.getNotifications({ tag: 'chat-911' })).map(n => n.body);
+  }, sub.keys.p256dh);
+  check('events delivered together after reconnect retain every count',
+    JSON.stringify(concurrent) === '["10 new messages"]', JSON.stringify(concurrent));
   const revoked = page.waitForResponse(r => r.url().endsWith('/notifications/push') && r.request().method() === 'DELETE');
   await master.click();
   await revoked;
@@ -467,6 +473,32 @@ const openChat = async (page, name) => {
   check('turning off push during a settings refresh cannot re-register a browser',
     changes.length === beforeSync + 1 && changes.at(-1)?.[0] === 'DELETE' &&
     !(await page.evaluate(() => caches.has('chatpulse-push-v1'))));
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  const silentUpdate = await page.evaluate(async () => {
+    const { disablePush, pushEnabled, updatePushSound } = await import('/src/push.ts');
+    const { store } = await import('/src/store.ts');
+    const original = Cache.prototype.match;
+    let interrupted = false;
+    Cache.prototype.match = async function (...args) {
+      const current = await original.apply(this, args);
+      if (current && !interrupted) {
+        interrupted = true;
+        await disablePush();
+      }
+      return current;
+    };
+    try { await updatePushSound(false); } finally { Cache.prototype.match = original; }
+    const { api } = await import('/src/api.ts');
+    const settings = await api.notifications();
+    return interrupted && !await pushEnabled(store.state.session.user.id, settings.pushPublicKey);
+  });
+  check('a delayed sound change cannot restore consent after opt-out',
+    silentUpdate && (await show(sub.keys.p256dh, 1)).length === 0);
   await page.keyboard.press('Escape');
   await panel.waitFor({ state: 'detached' });
   await page.click('#btn-me');

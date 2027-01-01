@@ -1,7 +1,9 @@
+import type { WebSocketServer } from 'ws';
 import { config } from '../config.js';
 import type { Db } from '../db.js';
 import { pendingLastSeenAt } from '../presence.js';
 import { isOnline } from '../ws/hub.js';
+import { createHeartbeat } from '../ws/heartbeat.js';
 import { mailConfigured, sendMail } from './mailer.js';
 import { sendWebPush, type PushDevice, type PushTransport } from './web-push.js';
 
@@ -169,13 +171,15 @@ export async function runDigestBatch(db: Db, now = Date.now()): Promise<void> {
   } finally { mailing.delete(db); }
 }
 
-export function startNotificationDelivery(db: Db): () => void {
+export function startNotificationDelivery(db: Db, sockets: WebSocketServer): () => void {
   const warn = () => console.warn('Notification delivery failed; will retry');
   const push = () => void runPushBatch(db).catch(warn);
   const digest = () => void runDigestBatch(db).catch(warn);
   const pushes = setInterval(push, 2000).unref();
   const digests = setInterval(digest, MINUTE).unref();
+  const heartbeat = config.vapid || mailConfigured()
+    ? setInterval(createHeartbeat(sockets), 30_000).unref() : undefined;
   digest();
   push();
-  return () => { clearInterval(pushes); clearInterval(digests); };
+  return () => { clearInterval(heartbeat); clearInterval(pushes); clearInterval(digests); };
 }

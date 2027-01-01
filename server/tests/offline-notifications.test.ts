@@ -1,10 +1,13 @@
 import { afterEach, beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createECDH, createPublicKey, randomBytes, verify } from 'node:crypto';
+import { once } from 'node:events';
 import { config } from '../src/config.js';
 import { signSession } from '../src/auth.js';
 import { runMigrations } from '../src/db.js';
-import { flushAll, scheduleLastSeen } from '../src/presence.js';
+import { flushAll, pendingLastSeenAt, scheduleLastSeen } from '../src/presence.js';
+import { createHeartbeat } from '../src/ws/heartbeat.js';
+import { isOnline } from '../src/ws/hub.js';
 import { createGroup, findOrCreatePrivate, removeMember } from '../src/services/chats.js';
 import { deleteMessageForEveryone, deleteMessageForMe, markRead, sendMessage } from '../src/services/messages.js';
 import { setMailTransport, type MailMessage } from '../src/services/mailer.js';
@@ -145,6 +148,37 @@ test('a reconnect before dispatch suppresses push and email', async () => {
   await runDigestBatch(ctx.db, Date.now() + 2 * hour);
   assert.equal(calls, 0);
   assert.equal(mail.length, 0);
+});
+
+test('a lost connection stops suppressing delivery, while a responsive socket stays online',
+  { timeout: 5000 }, async () => {
+    await enable();
+    const probe = createHeartbeat(ctx.wss);
+    await wsConnectAuthed(ctx.port, token(1));
+    const live = [...ctx.wss.clients][0]!;
+    const phone = await wsConnectAuthed(ctx.port, token(2), { autoPong: false });
+    const lost = [...ctx.wss.clients].find(s => s !== live)!;
+    const received = Promise.all([once(live, 'pong'), once(phone, 'ping')]);
+    probe();
+    await received;
+    send();
+    assert.equal(queued(), 0);
+    const next = Promise.all([once(live, 'pong'), once(lost, 'close')]);
+    probe();
+    await next;
+    assert.ok(isOnline(1) && !isOnline(2));
+    send();
+    assert.equal(queued(), 1);
+    flushAll();
+  });
+
+test('a reconnect during the debounce cancels the obsolete last-seen write', async () => {
+  scheduleLastSeen(2);
+  assert.ok(pendingLastSeenAt(2) > 0);
+  await wsConnectAuthed(ctx.port, token(2));
+  assert.equal(pendingLastSeenAt(2), 0);
+  flushAll();
+  assert.deepEqual(ctx.db.prepare('SELECT last_seen_at FROM users WHERE id = 2').get(), { last_seen_at: null });
 });
 
 test('a burst coalesces per chat, a successful device suppresses mail and gone devices are pruned', async () => {

@@ -11,14 +11,15 @@ interface Binding {
   silent: boolean;
 }
 
-async function binding(): Promise<Binding | null> {
+async function binding(cache?: Cache): Promise<Binding | null> {
   if (!('caches' in window)) return null;
-  const response = await caches.match(BINDING, { cacheName: CACHE });
+  const response = cache ? await cache.match(BINDING) : await caches.match(BINDING, { cacheName: CACHE });
   return response ? await response.json() as Binding : null;
 }
 
-async function saveBinding(state: Binding): Promise<void> {
-  const cache = await caches.open(CACHE);
+// Write only to the cache opened at the start of the operation. If another
+// tab has deleted it in the meantime, this handle cannot resurrect consent.
+async function saveBinding(cache: Cache, state: Binding): Promise<void> {
   await cache.put(BINDING, new Response(JSON.stringify(state)));
 }
 
@@ -28,8 +29,10 @@ export async function pushEnabled(userId: number, appKey: string | null): Promis
 }
 
 export async function updatePushSound(silent: boolean): Promise<void> {
-  const state = await binding();
-  if (state && state.silent !== silent) await saveBinding({ ...state, silent });
+  if (!('caches' in window) || !await caches.has(CACHE)) return;
+  const cache = await caches.open(CACHE);
+  const state = await binding(cache);
+  if (state && state.silent !== silent) await saveBinding(cache, { ...state, silent });
 }
 
 async function removeSubscription(sub: PushSubscription): Promise<void> {
@@ -62,6 +65,7 @@ export async function enablePush(
   reg: ServiceWorkerRegistration, appKey: string, userId: number, silent: boolean,
 ): Promise<void> {
   const token = getToken();
+  const cache = await caches.open(CACHE);
   const existing = await reg.pushManager.getSubscription();
   if (existing) await removeSubscription(existing);
   const bytes = Uint8Array.from(atob(appKey.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
@@ -71,7 +75,8 @@ export async function enablePush(
     if (!device || !token || getToken() !== token) throw new Error('Session changed');
     await api.subscribePush(sub);
     if (getToken() !== token) throw new Error('Session changed');
-    await saveBinding({ userId, device, appKey, silent });
+    await saveBinding(cache, { userId, device, appKey, silent });
+    if ((await binding())?.device !== device) throw new Error('Registration cancelled');
   } catch (error) {
     await removeSubscription(sub).catch(() => {});
     throw error;

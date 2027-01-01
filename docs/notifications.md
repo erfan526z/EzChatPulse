@@ -54,6 +54,9 @@ does not cache pages, tokens, files or messages.
    **any** device. Push runs every two seconds and combines pending messages per
    chat. The server checks subscriptions, membership, visibility, read cursors
    and live connections again before sending. Leaving a chat drops its queue.
+   With either transport configured the server sends a WebSocket ping every
+   30 seconds. A device that misses a full interval is disconnected. Messages
+   sent before a lost connection is detected still use the live path.
 2. Push uses VAPID (RFC 8292) and `aes128gcm` (RFC 8291) via Node's crypto
    library. The encrypted body contains a count, chat ID and the device's public
    key. HTTPS destinations are restricted to recognized Google, Mozilla, Apple

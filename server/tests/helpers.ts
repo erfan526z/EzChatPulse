@@ -2,6 +2,7 @@ import http from 'node:http';
 import express from 'express';
 import { WebSocketServer, WebSocket as RawWebSocket } from 'ws';
 import { openDb, setTestDb, type Db } from '../src/db.js';
+import { flushAll } from '../src/presence.js';
 import { errorHandler } from '../src/error-handler.js';
 import { resetRateLimits } from '../src/rate-limit.js';
 import authRoutes from '../src/api/auth_routes.js';
@@ -67,7 +68,10 @@ export function createTestContext(): Promise<TestContext> {
           // force-kill any client sockets a failing test left open, otherwise
           // httpServer.close() waits on them forever and the suite hangs
           for (const client of wss.clients) client.terminate();
-          wss.close();
+          // A socket's close handler still uses the test DB to update presence.
+          // Drain those handlers before the next test can reuse the same user IDs.
+          await new Promise<void>(resolve => wss.close(() => resolve()));
+          flushAll();
           httpServer.closeAllConnections?.();
           await new Promise<void>((r) => httpServer.close(() => r()));
           setTestDb(null);
@@ -125,9 +129,11 @@ export async function registerUser(
 }
 
 /** Open a WebSocket connection, authenticate, and wait for {t:'ready'}. */
-export function wsConnectAuthed(port: number, token: string): Promise<RawWebSocket & { messages: any[] }> {
+export function wsConnectAuthed(
+  port: number, token: string, options: RawWebSocket.ClientOptions = {},
+): Promise<RawWebSocket & { messages: any[] }> {
   return new Promise((resolve, reject) => {
-    const ws = new RawWebSocket(`ws://127.0.0.1:${port}/ws`) as RawWebSocket & { messages: any[] };
+    const ws = new RawWebSocket(`ws://127.0.0.1:${port}/ws`, options) as RawWebSocket & { messages: any[] };
     ws.messages = [];
     const timer = setTimeout(() => reject(new Error('ws auth timeout')), 3000);
 
