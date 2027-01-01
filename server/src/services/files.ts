@@ -30,7 +30,7 @@ export function storeUpload(
     throw new BadRequest(`File too large (max ${Math.floor(config.maxUploadBytes / 1024 / 1024)} MB)`);
   }
   const temporary = Number(lifetime === 'temporary');
-  if (temporary) assertTemporarySize(file.size);
+  if (temporary) assertTemporarySize(db, file.size);
   const sha256 = crypto.createHash('sha256').update(file.buffer).digest('hex');
   const animated = Number(file.mimetype === 'image/png' && isAnimatedPng(file.buffer));
   const relative = path.join(sha256.slice(0, 2), sha256);

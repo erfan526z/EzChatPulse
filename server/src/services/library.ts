@@ -4,14 +4,14 @@ import type { Db } from '../db.js';
 import { BadRequest, NotFound } from '../errors.js';
 import { config } from '../config.js';
 import { sendToUser } from '../ws/hub.js';
-import { fileDTO, type StoredFile } from './file-dto.js';
+import { fileDTO, type StoredFile, type FileDTO } from './file-dto.js';
+import { keptLimit, quotaSettings } from './quota.js';
 
 function keptUsage(db: Db, ownerId: number) {
-  const { used, quota } = db.prepare(`
-    SELECT quota_bytes AS quota, COALESCE(SUM(size), 0) AS used FROM users u
-    LEFT JOIN files f ON f.owner_id = u.id AND f.temporary = 0 WHERE u.id = ?
-  `).get(ownerId) as { used: number; quota: number | null };
-  return { keptBytes: used, keptLimitBytes: quota ?? config.quotaBytes };
+  const used = db.prepare(`
+    SELECT COALESCE(SUM(size), 0) FROM files WHERE owner_id = ? AND temporary = 0
+  `).pluck().get(ownerId) as number;
+  return { keptBytes: used, keptLimitBytes: keptLimit(db, ownerId) };
 }
 
 function poolUsage(db: Db): number {
@@ -32,7 +32,7 @@ export function listLibrary(db: Db, ownerId: number) {
   `).all(ownerId) as StoredFile[];
   return {
     files: rows.map(fileDTO),
-    usage: { ...keptUsage(db, ownerId), temporaryBytes: poolUsage(db), temporaryLimitBytes: config.temporaryPoolBytes },
+    usage: { ...keptUsage(db, ownerId), temporaryBytes: poolUsage(db), temporaryLimitBytes: quotaSettings(db).temporaryPoolBytes },
   };
 }
 
@@ -76,15 +76,16 @@ function detach(db: Db, files: StoredFile[]) {
   return { files, recipients };
 }
 
-export function assertTemporarySize(neededBytes: number): void {
-  const cap = Math.min(config.temporaryMaxBytes, config.temporaryPoolBytes);
+export function assertTemporarySize(db: Db, neededBytes: number): void {
+  const { temporaryMaxBytes, temporaryPoolBytes } = quotaSettings(db);
+  const cap = Math.min(temporaryMaxBytes, temporaryPoolBytes);
   if (neededBytes > cap) throw new BadRequest(`Temporary file too large (max ${cap} bytes)`);
 }
 
 /** Deterministic database operation. Disk and socket effects wait for commit. */
 export function evictTemporaries(db: Db, neededBytes: number) {
-  assertTemporarySize(neededBytes);
-  let excess = poolUsage(db) + neededBytes - config.temporaryPoolBytes;
+  assertTemporarySize(db, neededBytes);
+  let excess = poolUsage(db) + neededBytes - quotaSettings(db).temporaryPoolBytes;
   const victims: StoredFile[] = [];
   if (excess > 0) {
     const oldest = db.prepare('SELECT * FROM files WHERE temporary = 1 ORDER BY created_at ASC, id ASC');
@@ -114,6 +115,56 @@ export function finishRemoval(db: Db, { files, recipients }: ReturnType<typeof d
     }
   }
   for (const { userId, id } of recipients) sendToUser(userId, { t: 'file.expired', fileId: id });
+}
+
+/** One row with its in_messages flag, for DTOs built outside listLibrary. */
+function fileRow(db: Db, id: number): StoredFile {
+  return db.prepare(`
+    SELECT f.*, f.id IN (SELECT file_id FROM messages WHERE file_id IS NOT NULL AND deleted_at IS NULL) AS in_messages
+    FROM files f WHERE f.id = ?
+  `).get(id) as StoredFile;
+}
+
+/**
+ * Put a file from a message into the caller's cloud.
+ * - own temporary row: promoted in place (same as Keep — one row, one blob)
+ * - own kept row, or an identical kept row already in the cloud: nothing to charge
+ * - someone else's file: a new kept row for the caller sharing the same blob
+ */
+export function saveToLibrary(db: Db, userId: number, fileId: number): { file: FileDTO; added: boolean } {
+  const outcome = db.transaction((): { id: number; added: boolean } => {
+    const file = db.prepare('SELECT * FROM files WHERE id = ?').get(fileId) as StoredFile | undefined;
+    if (!file) throw new NotFound('File not found');
+    if (file.owner_id !== userId) {
+      // Same visibility rule as downloading: the file must sit on a live message in one of my chats.
+      const visible = db.prepare(`
+        SELECT 1 FROM messages m JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = ?
+        WHERE m.file_id = ? AND m.deleted_at IS NULL LIMIT 1
+      `).get(userId, fileId);
+      if (!visible) throw new NotFound('File not found');
+      const existing = db.prepare(`
+        SELECT id FROM files WHERE owner_id = ? AND temporary = 0 AND sha256 = ? ORDER BY id LIMIT 1
+      `).get(userId, file.sha256) as { id: number } | undefined;
+      if (existing) return { id: existing.id, added: false };
+      assertKeptQuota(db, userId, file.size);
+      const info = db.prepare(`
+        INSERT INTO files (owner_id, name, mime, size, sha256, stored_path, created_at, thumb_path, thumb_size, animated, temporary)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)
+      `).run(userId, file.name, file.mime, file.size, file.sha256, file.stored_path, Date.now(),
+        file.thumb_path, file.thumb_size, file.animated);
+      return { id: Number(info.lastInsertRowid), added: true };
+    }
+    if (!file.temporary) return { id: file.id, added: false };
+    assertKeptQuota(db, userId, file.size);
+    db.prepare('UPDATE files SET temporary = 0 WHERE id = ?').run(file.id);
+    return { id: file.id, added: true };
+  })();
+  if (outcome.added) {
+    for (const { userId } of viewers(db, JSON.stringify([outcome.id]))) {
+      sendToUser(userId, { t: 'file.kept', fileId: outcome.id });
+    }
+  }
+  return { file: fileDTO(fileRow(db, outcome.id)), added: outcome.added };
 }
 
 export function deleteFile(db: Db, ownerId: number, id: number): void {

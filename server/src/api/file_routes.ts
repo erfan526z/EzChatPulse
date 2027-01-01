@@ -8,7 +8,7 @@ import { getDb } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { storeUpload, getFileRow } from '../services/files.js';
 import { ensureThumb, hasAnimation, thumbMime } from '../services/thumbs.js';
-import { deleteFile, keepFile, listLibrary } from '../services/library.js';
+import { deleteFile, keepFile, listLibrary, saveToLibrary } from '../services/library.js';
 import { rateLimit } from '../rate-limit.js';
 import { AppError } from '../errors.js';
 
@@ -36,6 +36,16 @@ router.get('/library', requireAuth, (req, res) => {
 router.post('/library/:id/keep', requireAuth, limitWrites, (req, res) => {
   keepFile(getDb(), req.userId, Number(req.params.id));
   res.json({ ok: true });
+});
+
+/** Save a file that sits on a message (temporary or kept, mine or someone else's) into my cloud. */
+router.post('/library/save', requireAuth, limitWrites, (req, res) => {
+  const fileId = Number((req.body ?? {}).fileId);
+  if (!Number.isInteger(fileId)) {
+    res.status(400).json({ error: 'fileId is required' });
+    return;
+  }
+  res.json(saveToLibrary(getDb(), req.userId, fileId));
 });
 
 router.delete('/library/:id', requireAuth, limitWrites, (req, res) => {

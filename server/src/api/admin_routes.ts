@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import type { Request, Response, NextFunction } from 'express';
 import fs from 'node:fs';
+import os from 'node:os';
 import bcrypt from 'bcryptjs';
 import { getDb, getSetting, setSetting } from '../db.js';
 import { config, isAdminUsername } from '../config.js';
@@ -10,6 +11,7 @@ import { BadRequest } from '../errors.js';
 import { createBackup, listBackups, backupPath, deleteBackup, restoreFrom } from '../services/backup.js';
 import { captchaCounters } from '../services/captcha.js';
 import { sendVerificationEmail, requireVerifiedEmailSetting } from '../services/verification.js';
+import { quotaSettings, setQuotaSettings, setUserQuota } from '../services/quota.js';
 
 const router = Router();
 
@@ -258,6 +260,91 @@ router.post(
     res.json({
       captchaEnabled: getSetting(db, 'captcha_enabled', 'true') === 'true',
       captchaAfterFailures: Number(getSetting(db, 'captcha_after_failures', '3')),
+    });
+  }),
+);
+
+// ── Storage quotas ──────────────────────────────────────────────────────
+
+interface QuotaUserRow {
+  id: number;
+  username: string;
+  displayName: string | null;
+  quotaBytes: number | null;
+  usedBytes: number;
+}
+
+/** Global limits + every account with its override and what it currently stores. */
+router.get(
+  '/quota',
+  wrap(async (_req, res) => {
+    const db = getDb();
+    const settings = quotaSettings(db);
+    const users = db
+      .prepare(
+        `SELECT u.id, u.username, u.display_name AS displayName, u.quota_bytes AS quotaBytes,
+                COALESCE((SELECT SUM(f.size) FROM files f WHERE f.owner_id = u.id AND f.temporary = 0), 0) AS usedBytes
+         FROM users u ORDER BY u.username COLLATE NOCASE`,
+      )
+      .all() as QuotaUserRow[];
+    const temporaryBytes = (db.prepare('SELECT COALESCE(SUM(size), 0) FROM files WHERE temporary = 1').pluck().get() as number);
+    res.json({ ...settings, temporaryBytes, users });
+  }),
+);
+
+/** Change the global defaults (the same numbers the env vars seed). */
+router.put(
+  '/quota',
+  wrap(async (req, res) => {
+    res.json(setQuotaSettings(getDb(), req.body ?? {}));
+  }),
+);
+
+/** Per-account override; {quotaBytes: null} returns the account to the global default. */
+router.put(
+  '/quota/users/:id',
+  wrap(async (req, res) => {
+    const db = getDb();
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || !getUserById(db, id)) throw new BadRequest('User not found');
+    const body = req.body ?? {};
+    if (!('quotaBytes' in body)) throw new BadRequest('quotaBytes is required (null clears the override)');
+    const quotaBytes = setUserQuota(db, id, body.quotaBytes === null ? null : Number(body.quotaBytes));
+    res.json({ ok: true, quotaBytes });
+  }),
+);
+
+// ── System status ───────────────────────────────────────────────────────
+
+/** CPU load, memory and disk usage of the box running the app. */
+router.get(
+  '/system',
+  wrap(async (_req, res) => {
+    const db = getDb();
+    let disk: { totalBytes: number; freeBytes: number; usedBytes: number } | null = null;
+    try {
+      const st = await fs.promises.statfs(config.dataDir);
+      const totalBytes = st.blocks * st.bsize;
+      const freeBytes = st.bavail * st.bsize;
+      disk = { totalBytes, freeBytes, usedBytes: totalBytes - freeBytes };
+    } catch {
+      // statfs is unavailable on some filesystems — report nulls rather than failing
+    }
+    const uploads = db
+      .prepare('SELECT COUNT(*) AS files, COALESCE(SUM(size), 0) AS bytes FROM files')
+      .get() as { files: number; bytes: number };
+    res.json({
+      at: Date.now(),
+      uptimeSec: Math.round(process.uptime()),
+      loadAverage: os.loadavg(), // 1, 5 and 15 minute averages
+      cpuCount: os.cpus().length,
+      memTotalBytes: os.totalmem(),
+      memFreeBytes: os.freemem(),
+      rssBytes: process.memoryUsage().rss,
+      disk,
+      uploadedFiles: uploads.files,
+      uploadedBytes: uploads.bytes,
+      node: process.version,
     });
   }),
 );

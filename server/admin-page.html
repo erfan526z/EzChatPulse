@@ -111,6 +111,34 @@
       <thead><tr><th>User</th><th>Username</th><th>Status</th><th>Last seen</th><th>Joined</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
+
+    <div class="toolbar" style="margin:18px 0 8px">
+      <strong style="font-size:14px">Storage limits</strong>
+      <span class="muted" style="font-size:12px">global defaults, per-user overrides below</span>
+    </div>
+    <div class="toolbar">
+      <label class="muted" style="font-size:12px">My-cloud quota / user (MB)
+        <input id="quota-global" type="number" min="1" style="width:90px" />
+      </label>
+      <label class="muted" style="font-size:12px">Temporary pool (MB)
+        <input id="quota-pool" type="number" min="1" style="width:90px" />
+      </label>
+      <label class="muted" style="font-size:12px">Temporary file cap (MB)
+        <input id="quota-tempmax" type="number" min="1" style="width:90px" />
+      </label>
+      <button id="btn-quota-save">Save limits</button>
+      <span class="muted" id="quota-usage" style="font-size:12px"></span>
+    </div>
+    <table>
+      <thead><tr><th>User</th><th>Used</th><th>Quota override (MB)</th><th></th></tr></thead>
+      <tbody id="quota-rows"></tbody>
+    </table>
+
+    <div class="toolbar" style="margin:18px 0 8px">
+      <strong style="font-size:14px">System</strong>
+      <span class="muted" id="system-at" style="font-size:12px"></span>
+    </div>
+    <div class="cards" id="system-cards"></div>
   </div>
 </div>
 
@@ -155,7 +183,8 @@
   function fmtBytes(n) {
     if (n < 1024) return n + ' B';
     if (n < 1048576) return (n / 1024).toFixed(1) + ' KB';
-    return (n / 1048576).toFixed(2) + ' MB';
+    if (n < 1073741824) return (n / 1048576).toFixed(2) + ' MB';
+    return (n / 1073741824).toFixed(2) + ' GB';
   }
   function fmtAgo(ts) {
     if (!ts) return '—';
@@ -328,11 +357,122 @@
     });
   }
 
+  // ── storage limits ───────────────────────────────────────────────────
+  const MB = 1048576;
+  const toMB = (bytes) => String(Math.round((bytes / MB) * 100) / 100);
+
+  async function loadQuota() {
+    const data = await api('/api/admin/quota');
+    const set = (sel, bytes) => {
+      const el = $(sel);
+      if (document.activeElement !== el) el.value = toMB(bytes);
+    };
+    set('#quota-global', data.quotaBytes);
+    set('#quota-pool', data.temporaryPoolBytes);
+    set('#quota-tempmax', data.temporaryMaxBytes);
+    $('#quota-usage').textContent =
+      `temporary pool in use: ${fmtBytes(data.temporaryBytes)} of ${fmtBytes(data.temporaryPoolBytes)}`;
+    const tbody = $('#quota-rows');
+    tbody.innerHTML = '';
+    for (const u of data.users) {
+      const tr = document.createElement('tr');
+      const name = document.createElement('td');
+      name.textContent = `${u.displayName || u.username} (@${u.username})`;
+      const used = document.createElement('td');
+      used.textContent = fmtBytes(u.usedBytes);
+      const cell = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'number';
+      input.min = '1';
+      input.style.width = '90px';
+      input.placeholder = 'default';
+      if (u.quotaBytes != null) input.value = toMB(u.quotaBytes);
+      cell.appendChild(input);
+      const act = document.createElement('td');
+      act.style.textAlign = 'right';
+      const save = document.createElement('button');
+      save.textContent = 'Set';
+      save.onclick = () => setUserQuota(u.id, u.username, Math.round(Number(input.value) * MB));
+      const clear = document.createElement('button');
+      clear.className = 'ghost';
+      clear.textContent = 'Default';
+      clear.onclick = () => setUserQuota(u.id, u.username, null);
+      act.append(save, clear);
+      tr.append(name, used, cell, act);
+      tbody.appendChild(tr);
+    }
+  }
+
+  async function setUserQuota(id, username, quotaBytes) {
+    if (quotaBytes !== null && !(quotaBytes > 0)) {
+      toast('Enter a size in MB first', true);
+      return;
+    }
+    try {
+      await api('/api/admin/quota/users/' + id, { method: 'PUT', body: JSON.stringify({ quotaBytes }) });
+      await loadQuota();
+      toast(
+        quotaBytes === null
+          ? '@' + username + ' is back on the global limit'
+          : '@' + username + ' quota set to ' + fmtBytes(quotaBytes),
+      );
+    } catch (e) {
+      toast(e.message, true);
+    }
+  }
+
+  $('#btn-quota-save').addEventListener('click', async () => {
+    try {
+      const patch = {
+        quotaBytes: Math.round(Number($('#quota-global').value) * MB),
+        temporaryPoolBytes: Math.round(Number($('#quota-pool').value) * MB),
+        temporaryMaxBytes: Math.round(Number($('#quota-tempmax').value) * MB),
+      };
+      await api('/api/admin/quota', { method: 'PUT', body: JSON.stringify(patch) });
+      await loadQuota();
+      toast('Storage limits saved');
+    } catch (e) {
+      toast(e.message, true);
+    }
+  });
+
+  // ── system ───────────────────────────────────────────────────────────
+  function fmtUptime(sec) {
+    const d = Math.floor(sec / 86400);
+    const h = Math.floor((sec % 86400) / 3600);
+    const m = Math.floor((sec % 3600) / 60);
+    return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
+  }
+
+  async function loadSystem() {
+    const s = await api('/api/admin/system');
+    const load = s.loadAverage.map((x) => x.toFixed(2)).join(' / ');
+    const memUsed = s.memTotalBytes - s.memFreeBytes;
+    const disk = s.disk
+      ? `${fmtBytes(s.disk.usedBytes)} / ${fmtBytes(s.disk.totalBytes)} (${Math.round((s.disk.usedBytes / s.disk.totalBytes) * 100)}%)`
+      : 'n/a';
+    $('#system-at').textContent = 'updated ' + new Date(s.at).toLocaleTimeString();
+    $('#system-cards').innerHTML = [
+      ['CPU load 1/5/15 · ' + s.cpuCount + ' cores', load],
+      ['Memory used', fmtBytes(memUsed) + ' / ' + fmtBytes(s.memTotalBytes)],
+      ['Node RSS', fmtBytes(s.rssBytes)],
+      ['Disk (data dir)', disk],
+      ['Disk free', s.disk ? fmtBytes(s.disk.freeBytes) : 'n/a'],
+      ['Stored uploads', s.uploadedFiles + ' · ' + fmtBytes(s.uploadedBytes)],
+      ['Uptime', fmtUptime(s.uptimeSec)],
+      ['Node', s.node],
+    ]
+      .map(([lbl, num]) => `<div class="card"><div class="num">${num}</div><div class="lbl">${lbl}</div></div>`)
+      .join('');
+  }
+
   async function refresh() {
     try {
       await loadStats();
       await loadBackups();
       await loadUsers();
+      await loadQuota();
+      await loadSystem();
     } catch (e) {
       toast(e.message, true);
     }
@@ -495,6 +635,7 @@
     .then(() => {
       app.classList.remove('hidden');
       refresh();
+      setInterval(() => loadSystem().catch(() => {}), 30000);
     })
     .catch(() => {});
 })();
