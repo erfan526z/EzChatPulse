@@ -7,7 +7,10 @@ import { config } from '../config.js';
 import { getDb } from '../db.js';
 import { requireAuth } from '../auth.js';
 import { storeUpload, getFileRow } from '../services/files.js';
-import { ensureThumb, thumbMime } from '../services/thumbs.js';
+import { ensureThumb, hasAnimation, thumbMime } from '../services/thumbs.js';
+import { deleteFile, keepFile, listLibrary } from '../services/library.js';
+import { rateLimit } from '../rate-limit.js';
+import { AppError } from '../errors.js';
 
 const router = Router();
 
@@ -21,18 +24,37 @@ const wrap = (fn: (req: Request, res: Response) => Promise<void>) =>
     fn(req, res).catch(next);
   };
 
+function limitWrites(req: Request, _res: Response, next: NextFunction): void {
+  if (!rateLimit(`files:${req.userId}`, 60, 60_000)) throw new AppError(429, 'Too many file changes. Try again shortly.');
+  next();
+}
+
+router.get('/library', requireAuth, (req, res) => {
+  res.json(listLibrary(getDb(), req.userId));
+});
+
+router.post('/library/:id/keep', requireAuth, limitWrites, (req, res) => {
+  keepFile(getDb(), req.userId, Number(req.params.id));
+  res.json({ ok: true });
+});
+
+router.delete('/library/:id', requireAuth, limitWrites, (req, res) => {
+  deleteFile(getDb(), req.userId, Number(req.params.id));
+  res.json({ ok: true });
+});
+
 /** Upload a file. Returns file metadata; attach it to a message via msg.send. */
-router.post('/upload', requireAuth, upload.single('file'), wrap(async (req, res) => {
+router.post('/upload', requireAuth, limitWrites, upload.single('file'), wrap(async (req, res) => {
   if (!req.file) {
     res.status(400).json({ error: 'No file uploaded (multipart field name must be "file")' });
     return;
   }
   const db = getDb();
-  const file = storeUpload(db, req.userId, req.file);
+  const file = storeUpload(db, req.userId, req.file, req.body.lifetime);
   // Build the bubble-sized version now so the first render is instant; failure
   // is harmless (the download route regenerates lazily).
   const row = getFileRow(db, file.id);
-  if (row) await ensureThumb(db, row);
+  if (row && !await hasAnimation(row)) await ensureThumb(db, row);
   res.status(201).json({ file });
 }));
 
@@ -87,13 +109,15 @@ router.get('/files/:id', requireAuth, wrap(async (req, res) => {
   // `?thumb=1` → bubble-sized webp (generated on first use, so older uploads
   // heal automatically). Falls back to the original when there is no thumbnail.
   const wantThumb = req.query.thumb === '1';
-  const thumb = wantThumb ? await ensureThumb(db, file) : null;
+  const animated = await hasAnimation(file);
+  const thumb = wantThumb && !animated ? await ensureThumb(db, file) : null;
   const servePath = thumb?.absPath ?? abs;
   const serveSize = thumb?.size ?? file.size;
   const contentType = thumb ? thumbMime() : file.mime;
   const isImage = contentType.startsWith('image/');
 
   res.setHeader('Content-Type', contentType);
+  if (animated) res.setHeader('X-Animated-Image', '1');
   res.setHeader('Content-Length', String(serveSize));
   res.setHeader(
     'Content-Disposition',
@@ -111,7 +135,8 @@ router.get('/files/:id', requireAuth, wrap(async (req, res) => {
     res.status(304).end();
     return;
   }
-  fs.createReadStream(servePath).pipe(res);
+  // A concurrent delete can win the race with opening the stream.
+  fs.createReadStream(servePath).on('error', () => res.destroy()).pipe(res);
 }));
 
 export default router;

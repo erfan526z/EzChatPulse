@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import { readVapid, type Vapid } from './services/web-push.js';
 
 export interface Config {
   port: number;
@@ -14,6 +15,9 @@ export interface Config {
   keyPath: string;
   jwtSecret: string;
   maxUploadBytes: number;
+  quotaBytes: number;
+  temporaryPoolBytes: number;
+  temporaryMaxBytes: number;
   maxWsFrameBytes: number;
   authRatePerMin: number;
   /** Automatic backup cadence in hours (0 disables the schedule). */
@@ -28,6 +32,7 @@ export interface Config {
   appUrl: string;
   /** Master switch for outbound mail. */
   mailEnabled: boolean;
+  vapid: Vapid | null;
 }
 
 // Assumes the server is launched from the server/ directory (npm -w server does this).
@@ -43,6 +48,12 @@ function loadOrCreateJwtSecret(dataDir: string): string {
   const secret = crypto.randomBytes(32).toString('hex');
   fs.writeFileSync(file, secret, { mode: 0o600 });
   return secret;
+}
+
+function byteLimit(key: string, fallback: number): number {
+  const value = Number(process.env[key] ?? fallback);
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`${key} must be a non-negative integer`);
+  return value;
 }
 
 export const config: Config = (() => {
@@ -61,6 +72,9 @@ export const config: Config = (() => {
     keyPath: path.resolve(process.env.KEY_PATH ?? path.join(serverRoot, '..', 'certs', 'key.pem')),
     jwtSecret: loadOrCreateJwtSecret(dataDir),
     maxUploadBytes: Number(process.env.MAX_UPLOAD_BYTES ?? 25 * 1024 * 1024),
+    quotaBytes: byteLimit('QUOTA_BYTES', 536870912),
+    temporaryPoolBytes: byteLimit('TEMPORARY_POOL_BYTES', 1073741824),
+    temporaryMaxBytes: byteLimit('TEMPORARY_MAX_BYTES', 10485760),
     maxWsFrameBytes: 64 * 1024,
     authRatePerMin: Number(process.env.AUTH_RATE_PER_MIN ?? 10),
     backupIntervalHours: Number(process.env.BACKUP_INTERVAL_HOURS ?? 24),
@@ -69,6 +83,7 @@ export const config: Config = (() => {
     mailFrom: process.env.MAIL_FROM ?? 'EzChatPulse <noreply@example.com>',
     appUrl: (process.env.APP_URL ?? 'http://localhost:8443').replace(/\/+$/, ''),
     mailEnabled: (process.env.MAIL_ENABLED ?? '1') === '1',
+    vapid: readVapid(process.env.VAPID_PRIVATE_KEY, process.env.VAPID_SUBJECT),
   };
 })();
 

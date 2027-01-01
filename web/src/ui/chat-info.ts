@@ -3,6 +3,7 @@ import { setIcon } from './icons';
 import { store } from '../store';
 import { avatarEl, formatLastSeen } from './format';
 import { openProfile } from './profile';
+import { chatRadioRow } from './player';
 import { pushBackLayer } from './back-stack';
 import { confirmDialog, toast } from './toast';
 import { actionRow, type ActionSpec } from './action-row';
@@ -47,7 +48,7 @@ export function openChatInfo(chat: UIChat): void {
   const myId: number = me;
   if (chat.type === 'private') {
     const peer = chat.members.find((m) => m.userId !== me);
-    if (peer) void openProfile(peer.userId);
+    if (peer) void openProfile(peer.userId, chat.id);
     return;
   }
 
@@ -89,6 +90,7 @@ export function openChatInfo(chat: UIChat): void {
   back.addEventListener('click', close);
   document.addEventListener('keydown', onKey);
   closeCurrent = close;
+  const radioRow = chatRadioRow(chat.id, close);
   requestAnimationFrame(() => screen.classList.add('show'));
 
   // ── render (re-runnable so member changes repaint in place) ───────────
@@ -114,7 +116,7 @@ export function openChatInfo(chat: UIChat): void {
     const actions: ActionSpec[] = [];
     if (amAdmin) actions.push({ icon: 'add-member', label: 'Add member', onClick: () => openAddMember(chatNow) });
     actions.push({ icon: 'leave', label: 'Leave group', onClick: () => void leaveGroup(chatNow, amAdmin) });
-    scroll.appendChild(actionRow(actions));
+    scroll.append(actionRow(actions), radioRow);
 
     // description
     const desc = el('div', 'ci-card');

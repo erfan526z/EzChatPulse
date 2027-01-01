@@ -1,0 +1,13 @@
+.file-lifetime .set-chip {
+  flex: 1;
+  padding-block: var(--s-2);
+  font-size: var(--fs-13);
+}
+.msg-content > .temporary-chip {
+  display: block;
+  width: fit-content;
+  line-height: var(--lh-normal);
+  margin: var(--s-1);
+  opacity: 0.75;
+}
+.msg-content:has(> img) > .temporary-chip { margin-inline-end: calc(var(--bar-h) + var(--s-7)); }

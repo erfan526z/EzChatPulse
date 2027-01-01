@@ -1,5 +1,7 @@
 import { api } from './api';
+import { clientInBackground, isShell, watchInitialAndroidBack } from './client';
 import { store } from './store';
+import type { UIChat } from './types';
 import { pushBackLayer } from './ui/back-stack';
 import { socket } from './ws';
 
@@ -26,21 +28,51 @@ export async function loadChatDetail(chatId: number): Promise<void> {
  * open chat; merging by message id keeps scroll position and pending sends.
  */
 export async function resyncAfterReconnect(): Promise<void> {
+  // Capture before the first await: a live delivery during the chat-list request
+  // must not advance the start of this catch-up past the missed messages.
+  const active = store.activeChat();
+  const highest = (): number => active?.messages.reduce((id, m) => Math.max(id, m.id), 0) ?? 0;
+  const since = highest();
   try {
     await refreshChats();
   } catch (err) {
     console.warn('resync: chat list failed', err);
   }
 
-  const chatId = store.state.activeChatId;
-  if (chatId == null) return;
+  if (!active) return;
+  const chatId = active.id;
   try {
-    const { messages } = await api.messages(chatId); // newest page, newest-first
-    for (const m of [...messages].reverse()) store.addMessage(chatId, m, 'append');
-    const last = store.state.chats.get(chatId)?.messages.at(-1);
-    if (last && last.id > 0) socket.send({ t: 'read', cid: chatId, msgId: last.id });
+    const first = await api.messagesSince(chatId, since);
+    for (const m of first.messages) store.addMessage(chatId, m, 'append');
+    if (first.hasMore) {
+      // Fall back to the newest page. If it doesn't overlap the first batch,
+      // bridge the middle too, stopping at that snapshot even in a busy chat.
+      const { messages } = await api.messages(chatId);
+      const newest = messages.reverse();
+      const boundary = newest[0]?.id ?? 0;
+      let cursor = first.messages.at(-1)?.id ?? since;
+      while (cursor + 1 < boundary) {
+        const page = await api.messagesSince(chatId, cursor);
+        for (const m of page.messages) store.addMessage(chatId, m, 'append');
+        if (!page.hasMore || !page.messages.length) break;
+        cursor = page.messages.at(-1)!.id;
+      }
+      for (const m of newest) store.addMessage(chatId, m, 'append');
+    }
+    if (store.activeChat() === active) markActiveRead();
   } catch (err) {
     console.warn('resync: messages failed', err);
+  }
+}
+
+export function markActiveRead(): void {
+  const chat = store.activeChat();
+  if (!chat || clientInBackground() || (isShell && store.state.connection !== 'online')) return;
+  const last = chat.messages.reduce((id, message) => Math.max(id, message.id), 0);
+  if (last > 0) {
+    chat.unread = 0;
+    socket.send({ t: 'read', cid: chat.id, msgId: last });
+    store.touch();
   }
 }
 
@@ -67,8 +99,12 @@ function revealMessage(id: number): void {
   window.setTimeout(() => el.classList.remove('flash'), 1600);
 }
 
+// A live notification can put messages in an unopened chat. Those messages
+// alone do not constitute its first page of history.
+const historyLoaded = new WeakSet<UIChat>();
+
 /**
- * Open a chat: load its first history page if empty, then mark as read.
+ * Open a chat: load its first history page once, then mark as read.
  * With `around`, load the window containing that message instead — that is how
  * a search hit is opened when the message is older than the newest page.
  */
@@ -79,6 +115,7 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
       chatLayer = null;
       store.setActiveChat(null);
     });
+    watchInitialAndroidBack();
   }
   store.setActiveChat(chatId);
   const chat = store.state.chats.get(chatId);
@@ -87,6 +124,7 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
   if (around !== undefined) {
     const { messages } = await api.messagesAround(chatId, around);
     chat.messages = messages;
+    historyLoaded.add(chat);
     chat.hasMore = true; // there is older history above the window
     store.touch();
     // the pane renders from the store on the next frame
@@ -94,13 +132,8 @@ export async function openChat(chatId: number, around?: number): Promise<void> {
     return;
   }
 
-  if (chat.messages.length === 0) await loadMore(chatId);
-  const last = chat.messages[chat.messages.length - 1];
-  if (last && last.id > 0) {
-    chat.unread = 0;
-    socket.send({ t: 'read', cid: chatId, msgId: last.id });
-    store.touch();
-  }
+  if (!historyLoaded.has(chat)) await loadMore(chatId);
+  if (store.activeChat() === chat) markActiveRead();
 }
 
 /** Page cursors already fetched per chat: scrolling up and down again must not
@@ -124,6 +157,7 @@ export async function loadMore(chatId: number, before?: number): Promise<void> {
   store.touch();
   try {
     const { messages } = await api.messages(chatId, before);
+    if (before === undefined) historyLoaded.add(chat);
     // API returns newest-first. First page: reverse then append → chronological.
     // Older pages: prepend each as-is — unshift reverses iteration order, so the
     // block lands chronological. (Reverse + prepend would double-reverse it.)

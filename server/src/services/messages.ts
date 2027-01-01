@@ -2,6 +2,7 @@ import type { Db } from '../db.js';
 import { BadRequest, Forbidden, NotFound } from '../errors.js';
 import { assertMember, isAdmin } from './membership.js';
 import { fileDTO, type FileDTO } from './files.js';
+import { queueOffline } from './offline-notifications.js';
 
 export type { FileDTO };
 
@@ -14,6 +15,7 @@ export interface MessageDTO {
   kind: 'text' | 'image' | 'file';
   text: string | null;
   file: FileDTO | null;
+  fileExpired?: boolean;
   replyTo: number | null;
   createdAt: number;
   editedAt: number | null;
@@ -35,12 +37,19 @@ export interface MessageRow {
   f_name: string | null;
   f_mime: string | null;
   f_size: number | null;
+  f_created_at: number | null;
+  f_temporary: number | null;
+  f_animated: number | null;
 }
 
-const MESSAGE_SELECT = `
-  SELECT m.id, m.chat_id, m.sender_id, u.display_name AS sender_name,
+export const MESSAGE_COLUMNS = `
+         m.id, m.chat_id, m.sender_id, u.display_name AS sender_name,
          m.kind, m.text, m.reply_to, m.created_at, m.edited_at, m.deleted_at,
-         f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size
+         f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size,
+         f.created_at AS f_created_at, f.temporary AS f_temporary, f.animated AS f_animated`;
+
+export const MESSAGE_SELECT = `
+  SELECT ${MESSAGE_COLUMNS}
   FROM messages m
   LEFT JOIN files f ON f.id = m.file_id
   LEFT JOIN users u ON u.id = m.sender_id
@@ -58,8 +67,12 @@ export function messageRowToDTO(row: MessageRow): MessageDTO {
     createdAt: row.created_at,
     editedAt: row.edited_at,
     deletedAt: row.deleted_at,
+    ...(row.kind !== 'text' && !row.f_id ? { fileExpired: true } : {}),
     file: row.f_id
-      ? fileDTO({ id: row.f_id, name: row.f_name!, mime: row.f_mime!, size: row.f_size! })
+      ? fileDTO({
+          id: row.f_id, name: row.f_name!, mime: row.f_mime!, size: row.f_size!,
+          animated: row.f_animated!, created_at: row.f_created_at!, temporary: row.f_temporary!, in_messages: 1,
+        })
       : null,
   };
 }
@@ -121,11 +134,15 @@ export function sendMessage(db: Db, senderId: number, chatId: number, input: Sen
   }
 
   const now = Date.now();
-  const info = db
-    .prepare('INSERT INTO messages (chat_id, sender_id, kind, text, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-    .run(chatId, senderId, kind, text || null, fileId, replyTo, now);
-
-  const msg = getMessage(db, Number(info.lastInsertRowid))!;
+  const id = db.transaction(() => {
+    const info = db
+      .prepare('INSERT INTO messages (chat_id, sender_id, kind, text, file_id, reply_to, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(chatId, senderId, kind, text || null, fileId, replyTo, now);
+    const messageId = Number(info.lastInsertRowid);
+    queueOffline(db, chatId, senderId, messageId, now);
+    return messageId;
+  })();
+  const msg = getMessage(db, id)!;
   return { tempId: String(input.tempId ?? ''), msg };
 }
 

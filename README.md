@@ -4,7 +4,8 @@ A self-hosted, Telegram-style chat application: real-time messaging over WebSock
 private + group chats, presence (online / last seen), persistent history, media
 sharing, typing indicators, read receipts — served over TLS with a single Node
 process, one SQLite file, and a dependency tree you can read in one sitting.
-Installable as a web app (PWA) on desktop and Android.
+Use it in a browser, install the PWA, or build the [Linux, Windows and Android
+clients](docs/clients.md) for your deployment.
 
 ![CI](https://github.com/erfan526z/EzChatPulse/actions/workflows/ci.yml/badge.svg)
 
@@ -25,10 +26,14 @@ Installable as a web app (PWA) on desktop and Android.
 
 **Media & files**
 - Media & file sharing (25 MB cap, content-addressed dedupe, member-gated access)
+- Settings → My cloud: manage kept files, promote temporary uploads, or delete files.
+  The shared temporary pool evicts the oldest uploads first. Messages and captions
+  survive with a “File unavailable” tile. Shared blobs last until their final reference is removed.
 - Thumbnails (512 px WebP) for bubbles, the original on click
 - Animated PNGs keep their frames: `acTL` detection at upload, never thumbnailed
 - Avatars normalised on set: EXIF-rotated, centre-cropped 1:1, 256 px PNG, 8 MB cap
-- Sending a file or image opens a dialog first: preview, optional caption, Send
+- Sending a file or image opens a dialog first: preview, lifetime (Temporary
+  for images, My cloud for other files), optional caption, Send
   (Enter sends, Shift+Enter breaks the line, Escape cancels without sending)
 - Drag & drop a file onto a conversation (same caption dialog)
 
@@ -36,14 +41,20 @@ Installable as a web app (PWA) on desktop and Android.
 - Tab-alive notifications: an OS notification when you are not looking at that chat,
   merged per chat into "n new messages", closed when you open it, unread badge,
   Silent / System / Tab sound, a Notifications card in settings
+- [Background notifications](docs/notifications.md): optional Web Push on this device
+  and hourly or daily email digests for unread messages missed while offline.
+  Both are off by default and contain counts only.
 - Installable PWA: manifest, maskable icons, service worker (theme-aware window colour)
+- Linux and Windows: single-instance desktop windows, tray, optional startup at
+  sign-in, system notifications and native file dialogs
+- Android APK: Trusted Web Activity, verified root links and browser-managed Web Push
 - Group info and profile screens share one layout: right column on wide, full screen on phone
 
 **Operations**
 - Admin console: live stats, user management, password resets, registration kill-switch,
   soft-delete purging, and see below
 - **Backups & restore**: WAL-safe snapshots on a schedule, download/restore from the panel
-- Migrations applied automatically on boot (`schema_migrations`, currently v16)
+- Migrations applied automatically on boot (`schema_migrations`, currently v18)
 
 **Security** (see [Security model](#security-model))
 - Password hashing (bcrypt), JWT sessions, per-IP rate limits on auth, per-user limits on sends
@@ -56,7 +67,7 @@ Installable as a web app (PWA) on desktop and Android.
 
 **Client**
 - Dark / light theme, per-account accent (colours + gradients), phone-first layout
-- No framework, vanilla TypeScript + Vite — ~32 KB gzipped JS
+- No framework, vanilla TypeScript + Vite — ~42 KB gzipped JS
 - Icon pack: one inline SVG sprite (25 symbols) with stroke inherited from CSS
 - Works on phones (safe-area insets, `dvh`, floating compose, tap-vs-drag aware context menu)
 
@@ -96,15 +107,21 @@ All via env vars (defaults in parentheses):
 | `DB_PATH` | `<DATA_DIR>/chatpulse.db` | database file |
 | `JWT_SECRET` | auto-generated | persisted in `data/.jwt-secret` (mode 600) |
 | `MAX_UPLOAD_BYTES` | `26214400` (25 MB) | upload cap (avatars: 8 MB) |
+| `QUOTA_BYTES` | `536870912` (512 MB) | kept bytes per account; overridden by `users.quota_bytes` |
+| `TEMPORARY_POOL_BYTES` | `1073741824` (1 GB) | server-wide temporary file pool |
+| `TEMPORARY_MAX_BYTES` | `10485760` (10 MB) | cap per temporary file |
 | `AUTH_RATE_PER_MIN` | `10` | auth attempts per IP per minute |
 | `ADMIN_USERNAMES` | *(empty)* | comma-separated usernames allowed into `/admin` |
 | `REGISTRATION_OPEN` | `true` | initial value of the registration kill-switch (the admin panel can change it at runtime) |
 | `BACKUP_INTERVAL_HOURS` | `24` | automatic backup cadence (`0` disables) |
 | `BACKUP_KEEP` | `5` | how many backups to keep before pruning |
 | `MAIL_ENABLED` | `1` | master switch for outbound email |
-| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification / reset mail |
+| `RESEND_API_KEY` | *(empty)* | Resend API key (send-only) for verification, reset and digest mail |
 | `MAIL_FROM` | `EzChatPulse <noreply@example.com>` | sender address (must be on a domain verified with your mail provider) |
-| `APP_URL` | `https://localhost:8443` | public origin used in email links |
+| `VAPID_PRIVATE_KEY` | *(empty)* | stable private signing key, base64url; see [setup](docs/notifications.md) |
+| `VAPID_SUBJECT` | *(empty)* | `mailto:` or HTTPS contact for the push provider |
+| `APP_URL` | `http://localhost:8443` | public origin used in email links; set the public HTTPS origin for delivery |
+| `ANDROID_CERT_SHA256` | *(empty)* | public release certificate fingerprint(s) for [Android App Links](docs/clients.md#android-domain-verification) |
 | `CERT_PATH` / `KEY_PATH` | `certs/cert.pem`, `certs/key.pem` | TLS material |
 
 ## Security model
@@ -190,14 +207,17 @@ systemctl start <service>
 ## Test & perf tooling
 
 ```bash
-npm test                       # 167 integration tests (real HTTP + WS + in-memory DB)
-npm run ui:check               # 119 browser invariants (Playwright, against the dev stack)
+npm test                       # integration tests (real HTTP + WS + in-memory DB)
+npm run ui:check               # browser invariants (Playwright, against the dev stack)
 SEED_USERS=20 SEED_MESSAGES=100000 npm run seed     # backfill fake history
 LOAD_USERS=50 LOAD_MSGS=200 npm run loadtest        # 50 ws clients, 10k messages
 npm run smoke                  # full auth flow against the live server
 ```
 
-CI (`.github/workflows/ci.yml`) runs build + the full suite on every push and PR.
+CI (`.github/workflows/ci.yml`) builds and tests the web app and server on
+pushes and PRs to `main`. [Client builds and draft releases](docs/clients.md#github-releases)
+also runs the browser suite, packages all three clients and archives the source.
+Version tags prepare a draft for review. Publishing stays manual.
 
 Measured on the development machine (Node 20, SQLite WAL, November 2026):
 
@@ -219,9 +239,10 @@ web/ (Vite SPA, vanilla TS) ── REST (auth/history/upload) ──┐
 server/ (Node + TS)  ┌─ ws/hub.ts        socket registry + fan-out (payload serialized once)
                      ├─ ws/handler.ts    auth handshake, msg.* dispatch, verification gate
                      ├─ services/        messages, chats, files, thumbs, avatar, search,
-                     │                   captcha, verification, password-reset, mailer, backup
+                     │                   captcha, verification, password-reset, mailer, backup,
+                     │                   offline-notifications, web-push
                      ├─ presence.ts      online registry, debounced last_seen
-                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v16)
+                     └─ db.ts            better-sqlite3, WAL, schema_migrations (v1–v18)
                                            │
                                      data/chatpulse.db + data/uploads/ + data/backups/
 ```
@@ -243,7 +264,8 @@ Client → server: `auth {token}`,
 `read {cid, msgId}`, `typing {cid}`.
 
 Server → client: `ready {userId}`, `msg.ack {tempId, msg}`, `msg.new {msg}`,
-`msg.edited`, `msg.deleted`, `typing`, `read`, `presence {userId, online, lastSeenAt?}`,
+`msg.edited`, `msg.deleted`, `file.expired {fileId}`, `file.kept {fileId}`,
+`typing`, `read`, `presence {userId, online, lastSeenAt?}`,
 `user.updated`, `chat.created`, `chat.updated`, `chat.member`, `chat.removed`,
 `chat.deleted`, `error {code, message}`.
 

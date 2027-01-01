@@ -2,7 +2,7 @@ import type { Db } from '../db.js';
 import { BadRequest, Conflict, Forbidden, NotFound } from '../errors.js';
 import { isOnline } from '../ws/hub.js';
 import { isMember } from './membership.js';
-import { getMessage, isHiddenFor, messageRowToDTO, type MessageDTO, type MessageRow } from './messages.js';
+import { getMessage, isHiddenFor, MESSAGE_SELECT, messageRowToDTO, type MessageDTO, type MessageRow } from './messages.js';
 import { avatarUrlOf } from '../auth.js';
 
 export interface MemberInfo {
@@ -330,12 +330,7 @@ function messagesByIds(db: Db, ids: number[], viewerId: number): Map<number, Mes
   const holes = ids.map(() => '?').join(',');
   const rows = db
     .prepare(
-      `SELECT m.id, m.chat_id, m.sender_id, m.kind, m.text, m.reply_to, m.created_at,
-              m.edited_at, m.deleted_at,
-              f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size
-       FROM messages m
-       LEFT JOIN files f ON f.id = m.file_id
-       WHERE m.id IN (${holes})`,
+      `${MESSAGE_SELECT} WHERE m.id IN (${holes})`,
     )
     .all(...ids) as MessageRow[];
   // a message the viewer deleted for themselves must not reappear as a preview

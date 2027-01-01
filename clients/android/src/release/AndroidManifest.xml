@@ -1,0 +1,19 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application>
+        <!-- Debug builds have no association with deployed domains. -->
+        <activity android:name=".MainActivity" android:exported="true">
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Keep the exact root for older Android. Android 12+ also
+                     accepts a bare origin. /verify and /reset stay in the browser. -->
+                <data android:scheme="https" />
+                <data android:host="${siteHost}" />
+                <data android:path="/" />
+                <data android:pathAdvancedPattern="/{0,1}" tools:targetApi="s" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

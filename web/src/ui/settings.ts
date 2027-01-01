@@ -1,4 +1,7 @@
 import { api, setToken } from '../api';
+import { isDesktop } from '../client';
+import { logout, syncPush } from '../push';
+import { offlineNotifications } from './offline-notifications';
 import { icon, setIcon, setIconLabel } from './icons';
 import {
   notifyPrefs,
@@ -9,7 +12,9 @@ import {
 } from './notifications';
 import { store } from '../store';
 import { pushBackLayer } from './back-stack';
+import { openLibrary } from './library';
 import { toast } from './toast';
+import { autoplayControl } from './media';
 import { avatarEl } from './format';
 import { ACCENT_PRESETS, applyAccent, applyTheme, currentTheme, accentPreset, type Theme } from './theme';
 
@@ -499,7 +504,8 @@ export function openSettings(): void {
   }
   accentRow.append(accentText, swatches);
 
-  appearanceSection.append(groupTitle('Appearance'), card(themeRow, accentRow), accentNote);
+  const motion = row('Autoplay animated media', 'Follows reduced motion on this device', autoplayControl(toggle));
+  appearanceSection.append(groupTitle('Appearance'), card(themeRow, accentRow, motion), accentNote);
 
   // ── Account ───────────────────────────────────────────────────────────
   const accountSection = el('section');
@@ -600,7 +606,10 @@ export function openSettings(): void {
     try {
       const updated = await api.updateMe({ currentPassword: current, newPassword: next });
       // the server rotated the session version; keep this device signed in
-      if (updated?.token) setToken(updated.token);
+      if (updated?.token) {
+        setToken(updated.token);
+        void syncPush(session!.user.id, notifyPrefs().enabled).catch(() => {});
+      }
       toast('Password changed — other devices were signed out', 'info');
       pwNew.querySelector<HTMLInputElement>('#set-pw-new')!.value = '';
       pwConfirm.querySelector<HTMLInputElement>('#set-pw-confirm')!.value = '';
@@ -616,9 +625,10 @@ export function openSettings(): void {
   (pwBody.firstElementChild as HTMLElement).append(pwCurrent, pwNew, pwConfirm, pwSave);
   const pwRow = navRow('Change password', 'At least 8 characters', () => toggleExpando(pwRow.row, pwBody));
 
-  // ── notifications: for the "tab is alive" case only ────────────────────
+  // ── notifications ─────────────────────────────────────────────────────
   const notificationsSection = el('section');
   notificationsSection.id = 'set-notifications';
+  const offline = offlineNotifications(session.user.id, { card, row, toggle });
 
   const notifyHint = el('div', 'set-hint', '');
   const masterToggle = toggle(notifyPrefs().enabled, (next) => {
@@ -638,6 +648,8 @@ export function openSettings(): void {
     setNotifyPrefs({ showText: next });
     paintNotify();
   });
+  masterToggle.setAttribute('aria-label', 'Notifications on this device');
+  textToggle.setAttribute('aria-label', 'Show message text');
 
   const soundLabel: Record<SoundMode, string> = { silent: 'Silent', os: 'System', tab: 'Tab' };
   const soundChips = el('div', 'set-chips');
@@ -679,9 +691,11 @@ export function openSettings(): void {
         : permission === 'unsupported'
           ? 'This browser has no notification support.'
           : prefs.enabled
-            ? 'Shown when the tab is open and you are on another conversation.'
+            ? isDesktop ? 'Live alerts work while the app is running, including in the tray.'
+              : 'Live alerts appear when you’re away from a conversation.'
             : '';
     notifyHint.style.display = notifyHint.textContent ? '' : 'none';
+    offline.paint();
   }
 
   paintNotify();
@@ -689,11 +703,12 @@ export function openSettings(): void {
   notificationsSection.append(
     groupTitle('Notifications'),
     card(
-      row('Notifications', 'While the tab is open', masterToggle),
+      row('Notifications', 'On this device', masterToggle),
       row('Show message text', 'Off: always "n new messages"', textToggle),
       row('Sound', undefined, soundChips),
     ),
     notifyHint,
+    offline.root,
   );
 
   // ── log out: last row of the account card ─────────────────────────────
@@ -704,13 +719,12 @@ export function openSettings(): void {
   logoutRow.append(icon('leave'), logoutText);
   logoutRow.addEventListener('click', () => {
     closeCurrent?.();
-    setToken(null);
-    location.reload();
+    void logout();
   });
 
   accountSection.append(
     groupTitle('Account'),
-    card(emailRow.row, emailBody, pwRow.row, pwBody, logoutRow),
+    card(navRow('My cloud', undefined, openLibrary).row, emailRow.row, emailBody, pwRow.row, pwBody, logoutRow),
   );
 
   scroller.append(profileSection, appearanceSection, notificationsSection, accountSection);
@@ -729,7 +743,7 @@ export function openSettings(): void {
   // screen yet — only real, persisted preferences live here.
 
   const onKey = (e: KeyboardEvent): void => {
-    if (e.key === 'Escape') {
+    if (e.key === 'Escape' && !document.querySelector('.library, .modal-overlay.show')) {
       e.stopPropagation();
       close();
     }

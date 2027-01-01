@@ -1,15 +1,20 @@
 import './tokens.css';
 import './styles.css';
-import { api, getToken, setToken } from './api';
+import { api, ApiError, getToken, setToken } from './api';
+import { clientHome, compatibleClient, isDesktop, isShell, TOKEN } from './client';
+import { watchClientSession } from './client-session';
+import { disablePush } from './push';
 import { store } from './store';
 import { socket } from './ws';
-import { closeActiveChat, refreshChats, openChat } from './actions';
+import { closeActiveChat, markActiveRead, refreshChats, openChat } from './actions';
 import { mountLogin } from './ui/login';
 import { mountSidebar } from './ui/sidebar';
 import { mountChatPane } from './ui/chat';
+import { useDesktopDrafts } from './ui/drafts';
+import { radio } from './ui/player';
 import { applyAccent, initTheme } from './ui/theme';
 import { mountIcons } from './ui/icons';
-import { initNotifications, closeForActiveChat, ensureNotifications } from './ui/notifications';
+import { initNotifications, ensureNotifications } from './ui/notifications';
 
 // the sprite must exist before any icon is built
 mountIcons();
@@ -29,8 +34,27 @@ function showMain(): void {
   mainView.classList.remove('hidden');
 }
 
+function showClientError(message: string): void {
+  showLogin();
+  loginView.innerHTML = `<div class="login-card" role="alert">
+    <h1>EzChatPulse</h1><p class="login-sub"></p><button class="link-btn" type="button">Retry</button>
+  </div>`;
+  loginView.querySelector('p')!.textContent = message;
+  loginView.querySelector('button')!.onclick = () => location.reload();
+}
+
 async function enterApp(): Promise<void> {
+  // The shared Android/browser login can change while /api/me is in flight.
+  if (getToken() !== store.state.session?.token) return location.reload();
   showMain();
+  const userId = store.state.session!.user.id;
+  if (isDesktop) useDesktopDrafts(userId, localStorage.getItem(TOKEN) ? localStorage : sessionStorage);
+  watchClientSession(() => {
+    mainView.classList.add('hidden');
+    socket.close();
+    location.reload();
+  });
+  radio.mount(mainView, userId);
   socket.connect();
   initNotifications();
   try {
@@ -42,18 +66,23 @@ async function enterApp(): Promise<void> {
   // a notification click that had to open a fresh tab carries the chat id in
   // the query string; a click on an already-open tab arrives as an event
   const wanted = Number(new URLSearchParams(location.search).get('open'));
-  if (Number.isFinite(wanted) && wanted > 0) {
-    history.replaceState(null, '', location.pathname);
-    void openChat(wanted);
+  if (Number.isSafeInteger(wanted) && wanted > 0) {
+    history.replaceState(null, '', clientHome);
+    if (store.state.chats.has(wanted)) void openChat(wanted);
   }
   window.addEventListener('chatpulse:open-chat', (event) => {
     const chatId = (event as CustomEvent<{ chatId: number }>).detail?.chatId;
-    if (chatId) void openChat(chatId);
+    if (store.state.chats.has(chatId)) void openChat(chatId);
   });
-  // coming back to the tab means the open conversation is read
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') closeForActiveChat();
-  });
+  if (isShell) {
+    const restored = () => {
+      socket.resume();
+      if (store.activeChat()?.unread) markActiveRead();
+    };
+    window.addEventListener('focus', restored);
+    window.addEventListener('online', restored);
+    document.addEventListener('visibilitychange', restored);
+  }
 }
 
 /** Keep the app the size of the *visible* area.
@@ -76,6 +105,16 @@ async function boot(): Promise<void> {
   // before anything paints: theme from this device, accent from the account
   initTheme();
   pinAppHeight();
+  if (isShell) {
+    try {
+      if (!await compatibleClient()) {
+        return showClientError('This server requires a newer client. Update EzChatPulse or open it in your browser.');
+      }
+    } catch {
+      return showClientError('Could not reach the server. Check your connection and try again.');
+    }
+  }
+  mountLogin(() => { void enterApp(); });
   // register the worker on every load, logged in or not: it serves
   // notification clicks, and a registered worker is what makes the app
   // installable — Chrome will not offer install without one
@@ -95,6 +134,7 @@ async function boot(): Promise<void> {
 
   const token = getToken();
   if (!token) {
+    void disablePush().catch(() => {});
     showLogin();
     return;
   }
@@ -104,14 +144,15 @@ async function boot(): Promise<void> {
     store.setSession({ token, user });
     store.setRequireVerifiedEmail(Boolean(requireVerifiedEmail));
     await enterApp();
-  } catch {
+  } catch (error) {
+    if (getToken() !== token) return location.reload();
+    if (isShell && (!(error instanceof ApiError) || error.status !== 401)) {
+      return showClientError('Could not restore your session. Check your connection and try again.');
+    }
+    void disablePush().catch(() => {});
     setToken(null);
     showLogin();
   }
 }
-
-mountLogin(() => {
-  void enterApp();
-});
 
 void boot();

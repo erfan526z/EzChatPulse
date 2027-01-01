@@ -1,16 +1,21 @@
 import { store } from './store';
-import { getToken } from './api';
-import { loadChatDetail, resyncAfterReconnect } from './actions';
+import { isAndroid, isShell } from './client';
+import { checkClientSession } from './client-session';
+import { getToken, forgetFile } from './api';
+import { loadChatDetail, markActiveRead, resyncAfterReconnect } from './actions';
 import { notifyMessage } from './ui/notifications';
 
 class ChatSocket {
   private ws: WebSocket | null = null;
   private reconnectDelay = 1000;
+  private retryTimer?: number;
   private closed = false;
   /** true once the server has acknowledged a session — later 'ready' = reconnect */
   private hasConnected = false;
 
   connect(): void {
+    window.clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.closed = false;
     const proto = location.protocol === 'https:' ? 'wss' : 'ws';
     const ws = new WebSocket(`${proto}://${location.host}/ws`);
@@ -23,9 +28,15 @@ class ChatSocket {
     };
     ws.onmessage = (ev) => this.dispatch(JSON.parse(ev.data as string));
     ws.onclose = () => {
-      if (!this.closed) {
+      if (!this.closed && this.ws === ws) {
         store.setConnection('offline');
-        setTimeout(() => this.connect(), this.reconnectDelay);
+        // Android can suspend networking a few seconds after Home. If it
+        // drops our live socket, leave delivery to push until the app returns.
+        if (isAndroid && document.visibilityState !== 'visible') return;
+        this.retryTimer = window.setTimeout(() => {
+          this.retryTimer = undefined;
+          if (!isAndroid || document.visibilityState === 'visible') this.connect();
+        }, this.reconnectDelay);
         this.reconnectDelay = Math.min(this.reconnectDelay * 2, 10_000);
       }
     };
@@ -34,7 +45,16 @@ class ChatSocket {
 
   close(): void {
     this.closed = true;
+    window.clearTimeout(this.retryTimer);
+    this.retryTimer = undefined;
     this.ws?.close();
+  }
+
+  /** Android can suspend the retry timer while the app is in the background. */
+  resume(): void {
+    if (this.closed || this.ws?.readyState !== WebSocket.CLOSED || document.visibilityState !== 'visible') return;
+    this.reconnectDelay = 1000;
+    this.connect();
   }
 
   send(obj: object): void {
@@ -49,6 +69,7 @@ class ChatSocket {
         // whatever was broadcast during the gap (a VPN blip looks like a freeze
         // otherwise).
         if (this.hasConnected) void resyncAfterReconnect();
+        else if (isShell && store.activeChat()?.unread) markActiveRead();
         this.hasConnected = true;
         break;
 
@@ -66,6 +87,15 @@ class ChatSocket {
         store.updateMessage(msg.msg.chatId, msg.msg);
         break;
 
+      case 'file.expired':
+      case 'file.kept':
+        if (msg.t === 'file.expired') forgetFile(msg.fileId);
+        store.changeFile(msg.fileId, msg.t === 'file.expired');
+        window.dispatchEvent(new CustomEvent(msg.t === 'file.expired' ? 'chatpulse:file-expired' : 'chatpulse:file-kept', {
+          detail: msg.fileId,
+        }));
+        break;
+
       case 'msg.deleted':
         // both modes remove the message from the viewer's list:
         //  - 'me': hidden only for this user
@@ -81,10 +111,13 @@ class ChatSocket {
         // "looking at it" needs all three: the chat is open, and the tab is
         // both visible and focused. A hidden tab is not you reading.
         const looking = isActive && document.visibilityState === 'visible' && document.hasFocus();
-        if (chat && !isActive && msg.msg.senderId !== me) {
+        // A tray window or a background Android activity can keep a chat
+        // open without its owner seeing it. Wait until the app is restored.
+        const reading = isShell ? looking : isActive;
+        if (chat && !reading && msg.msg.senderId !== me) {
           chat.unread = (chat.unread ?? 0) + 1;
           store.touch();
-        } else if (isActive) {
+        } else if (reading) {
           // auto mark read when the app is focused on this chat
           this.send({ t: 'read', cid: msg.msg.chatId, msgId: msg.msg.id });
         }
@@ -134,6 +167,10 @@ class ChatSocket {
         break;
 
       case 'error':
+        if (isShell && msg.code === 'AUTH_FAILED') {
+          void checkClientSession();
+          return;
+        }
         console.warn('server ws error:', msg.code, msg.message);
         void import('./ui/toast').then(({ toast }) => {
           // Actionable errors: send the user straight to the place that fixes it.

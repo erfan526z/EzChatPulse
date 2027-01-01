@@ -158,6 +158,32 @@ class Store {
     this.notify();
   }
 
+  /** One attachment can be used in several chats, previews and reply quotes. */
+  changeFile(id: number, expired: boolean): void {
+    const change = (m: UIMessage): void => {
+      if (m.file?.id !== id) return;
+      if (expired) {
+        m.file = null;
+        m.fileExpired = true;
+      } else {
+        m.file.temporary = false;
+      }
+      m.rev = (m.rev ?? 0) + 1;
+    };
+    for (const chat of this.state.chats.values()) {
+      const affected = new Set<number>();
+      for (const m of chat.messages) {
+        if (m.file?.id === id) affected.add(m.id);
+        change(m);
+      }
+      if (chat.lastMessage) change(chat.lastMessage);
+      for (const m of chat.messages) {
+        if (m.replyTo && affected.has(m.replyTo)) m.rev = (m.rev ?? 0) + 1;
+      }
+    }
+    this.notify();
+  }
+
   /** Apply a user-profile update (own session + member lists everywhere). */
   setUser(user: UserDTO): void {
     if (this.state.session && this.state.session.user.id === user.id) {

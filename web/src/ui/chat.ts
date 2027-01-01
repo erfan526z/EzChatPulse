@@ -1,16 +1,21 @@
 import { api, authedFileUrl } from '../api';
+import { isDesktop } from '../client';
 import { store } from '../store';
 import { socket } from '../ws';
 import { closeActiveChat, loadMore } from '../actions';
 import { avatarEl, formatClock, formatLastSeen, formatBytes, isImageMime } from './format';
 import { openProfile } from './profile';
 import { openChatInfo } from './chat-info';
+import { playAudioMessage } from './player';
+import { imageBubble, setImagePreview, videoPoster } from './media';
 import { openModal, toast, confirmDialog } from './toast';
 import { mountEmojiPanel } from './emoji-panel';
 import { icon, setIcon } from './icons';
 import { closeForChat } from './notifications';
 import { getDraft, setDraft, clearDraft } from './drafts';
-import type { UIChat, UIMessage, MemberInfo } from '../types';
+import { temporaryChip, unavailableFile } from './library';
+import { lifetimePicker } from './lifetime';
+import type { UIChat, UIMessage, MemberInfo, Lifetime } from '../types';
 
 let currentChatId: number | null = null;
 let atBottom = true;
@@ -106,33 +111,19 @@ export function mountChatPane(): void {
     }
     if (msg.kind === 'text') {
       content.textContent = msg.text ?? '';
+    } else if (msg.fileExpired) {
+      content.append(unavailableFile());
     } else if (msg.kind === 'image' && msg.file) {
-      const img = document.createElement('img');
-      img.alt = msg.file.name;
-      img.loading = 'lazy';
-      img.addEventListener('click', () => openLightbox(msg.file!.url, msg.file!.name));
-      // Bubbles render the thumbnail; the lightbox above opens the original.
-      // No `img.src` before the authed fetch — a bare URL has no Authorization
-      // header, so it would answer 401 and trigger a second request.
-      void authedFileUrl(msg.file.thumbUrl ?? msg.file.url)
-        .then((u) => {
-          img.src = u;
-        })
-        .catch(() => {
-          img.classList.add('img-error');
-          img.title = 'Failed to load image';
-        });
-      content.appendChild(img);
-      if (msg.text) {
-        const cap = document.createElement('div');
-        cap.className = 'msg-caption';
-        cap.textContent = msg.text;
-        content.appendChild(cap);
-      }
+      content.append(imageBubble(msg.file));
     } else if (msg.file) {
+      if (msg.file.mime.startsWith('video/')) content.append(videoPoster(msg.file));
       const row = document.createElement('div');
       row.className = 'file-row';
-      row.innerHTML = `<span class="file-icon">📎</span>`;
+      if (msg.file.mime.startsWith('audio/')) {
+        row.append(playAudioMessage(msg, msg.senderName || store.activeChat()?.members.find(m => m.userId === msg.senderId)?.displayName || 'Radio'));
+      } else {
+        row.append(icon('attach'));
+      }
       const meta = document.createElement('div');
       meta.className = 'file-meta';
       const fname = document.createElement('div');
@@ -161,12 +152,13 @@ export function mountChatPane(): void {
       });
       row.append(meta, dl);
       content.appendChild(row);
-      if (msg.text) {
-        const cap = document.createElement('div');
-        cap.className = 'msg-caption';
-        cap.textContent = msg.text;
-        content.appendChild(cap);
-      }
+    }
+    if (msg.file?.temporary) content.append(temporaryChip());
+    if (msg.kind !== 'text' && msg.text) {
+      const cap = document.createElement('div');
+      cap.className = 'msg-caption';
+      cap.textContent = msg.text;
+      content.appendChild(cap);
     }
     return content;
   }
@@ -295,7 +287,7 @@ export function mountChatPane(): void {
       if (dt > 400 || Math.hypot(t.clientX - tStartX, t.clientY - tStartY) > 10) return;
       const target = e.target as HTMLElement;
       // don't hijack taps on images (lightbox) or download links
-      if (target.closest('.msg-content img, .file-dl, a, .ctx-menu')) return;
+      if (target.closest('.msg-content img, .file-dl, button, a, .ctx-menu')) return;
       e.preventDefault();
       const rect = row.getBoundingClientRect();
       openMessageMenu(chat, msg, row, rect.left + rect.width / 2, rect.top);
@@ -862,6 +854,7 @@ export function mountChatPane(): void {
   const fileInput = $('#file-input') as HTMLInputElement;
   const progressWrap = $('#upload-progress') as HTMLDivElement;
   const progressBar = $('#upload-bar') as HTMLDivElement;
+  if (isDesktop) progressBar.classList.add('indeterminate');
   const emojiPanel = mountEmojiPanel(input, composerEl);
 
   // ── reply state ───────────────────────────────────────────────────────
@@ -887,6 +880,7 @@ export function mountChatPane(): void {
 
   function previewOf(msg: UIMessage): string {
     if (msg.deletedAt) return 'This message was deleted';
+    if (msg.fileExpired) return 'File unavailable';
     if (msg.kind === 'image') return '[Photo]';
     if (msg.kind === 'file' && msg.file) return `[File: ${msg.file.name}]`;
     return msg.text ?? '';
@@ -1037,12 +1031,12 @@ export function mountChatPane(): void {
   });
 
   /**
-   * Ask for a caption before the upload starts. Resolves with the trimmed text
+   * Choose a lifetime and caption before upload. Resolves with the trimmed text
    * ('' is fine), or null when the dialog was cancelled — Escape, the overlay
    * and the Cancel button all mean "don't send". Enter sends, Shift+Enter breaks
    * the line, like the composer.
    */
-  function askFileCaption(file: File): Promise<string | null> {
+  function askFileCaption(file: File): Promise<{ caption: string; lifetime: Lifetime } | null> {
     return new Promise((resolve) => {
       const image = isImageMime(file.type);
       const root = document.createElement('div');
@@ -1057,7 +1051,7 @@ export function mountChatPane(): void {
       if (image) {
         const img = document.createElement('img');
         objectUrl = URL.createObjectURL(file);
-        img.src = objectUrl;
+        void setImagePreview(img, objectUrl).catch(() => img.classList.add('img-error'));
         img.alt = file.name;
         preview.appendChild(img);
       } else {
@@ -1096,7 +1090,8 @@ export function mountChatPane(): void {
       sendBtn.textContent = 'Send';
       actions.append(cancelBtn, sendBtn);
 
-      root.append(title, preview, caption, actions);
+      const lifetime = lifetimePicker(image);
+      root.append(title, preview, lifetime.element, caption, actions);
 
       let settled = false;
       let close: () => void = () => {};
@@ -1105,7 +1100,7 @@ export function mountChatPane(): void {
         settled = true;
         if (objectUrl) URL.revokeObjectURL(objectUrl);
         close();
-        resolve(value);
+        resolve(value === null ? null : { caption: value, lifetime: lifetime.value });
       };
       // the callback covers Escape / overlay / back-button dismissal
       close = openModal(root, { onClose: () => finish(null) });
@@ -1124,13 +1119,14 @@ export function mountChatPane(): void {
   async function attachFile(file: File): Promise<void> {
     const chat = store.activeChat();
     if (!chat || editing) return;
-    const caption = await askFileCaption(file);
-    if (caption === null) return;
+    const choice = await askFileCaption(file);
+    if (!choice) return;
+    const { caption, lifetime } = choice;
     progressWrap.classList.remove('hidden');
     try {
       const { file: meta } = await api.upload(file, (pct) => {
         progressBar.style.width = `${pct}%`;
-      });
+      }, lifetime);
       const kind = isImageMime(meta.mime) ? 'image' : 'file';
       const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
       store.addMessage(chat.id, {
@@ -1150,7 +1146,7 @@ export function mountChatPane(): void {
       toast(err instanceof Error ? err.message : 'Upload failed', 'error');
     } finally {
       progressWrap.classList.add('hidden');
-      progressBar.style.width = '0%';
+      progressBar.style.removeProperty('width');
     }
   }
 
@@ -1172,6 +1168,9 @@ export function mountChatPane(): void {
       return;
     }
     // incremental updates for the already-open chat
+    if (replyingTo && chat.messages.find(m => m.id === replyingTo?.id)?.fileExpired) {
+      replyInfo.textContent = 'File unavailable';
+    }
     renderHeader(chat); // cheap; keeps presence subtitle fresh
     updateHeaderSub(chat);
     const domRows = [...messagesEl.querySelectorAll<HTMLElement>('.msg-row')];
@@ -1227,27 +1226,4 @@ export function mountChatPane(): void {
     renderTypingBar(chat);
     refreshTicks();
   });
-}
-
-// ── members modal ───────────────────────────────────────────────────────
-// ── lightbox ────────────────────────────────────────────────────────────
-async function openLightbox(url: string, name: string): Promise<void> {
-  const lb = $('#lightbox');
-  lb.innerHTML = '';
-  lb.classList.remove('hidden');
-  const img = document.createElement('img');
-  img.alt = name;
-  try {
-    img.src = await authedFileUrl(url);
-  } catch {
-    img.alt = 'Failed to load image';
-  }
-  const close = document.createElement('button');
-  close.className = 'lb-close';
-  setIcon(close, 'cancel');
-  close.addEventListener('click', () => lb.classList.add('hidden'));
-  lb.addEventListener('click', (e) => {
-    if (e.target === lb) lb.classList.add('hidden');
-  });
-  lb.append(img, close);
 }

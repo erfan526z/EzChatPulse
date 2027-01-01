@@ -18,11 +18,12 @@ export interface ChatDraft {
   edit?: EditDraft;
 }
 
-const STORAGE_KEY = 'chatpulse.drafts.v1';
+let storageKey = 'chatpulse.drafts.v1';
+let storage: Storage | undefined;
 
 function load(): Record<number, ChatDraft> {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = (storage ?? localStorage).getItem(storageKey);
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, ChatDraft>;
     const out: Record<number, ChatDraft> = {};
@@ -44,9 +45,17 @@ function load(): Record<number, ChatDraft> {
 
 let drafts: Record<number, ChatDraft> = load();
 
+/** A second person on the same desktop may belong to the same group. Keep
+ * drafts separate by account and respect the selected sign-in lifetime. */
+export function useDesktopDrafts(userId: number, area: Storage): void {
+  storageKey = `chatpulse.drafts.v1.${userId}`;
+  storage = area;
+  drafts = load();
+}
+
 function persist(): void {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(drafts));
+    (storage ?? localStorage).setItem(storageKey, JSON.stringify(drafts));
   } catch {
     /* private mode: keep the in-memory copy for this session */
   }

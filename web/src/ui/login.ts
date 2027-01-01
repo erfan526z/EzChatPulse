@@ -1,4 +1,5 @@
 import { api, setToken, ApiError, type CaptchaChallenge } from '../api';
+import { isDesktop } from '../client';
 import { store } from '../store';
 import { toast } from './toast';
 
@@ -30,6 +31,9 @@ export function mountLogin(onSuccess: () => void): void {
           </div>
           <div class="captcha-hint">Wrong or hard to read? Tap ↻ for a new question.</div>
         </div>
+        ${isDesktop ? `<label class="remember-client">
+          <input type="checkbox" id="remember-client" autocomplete="off" /> Keep me signed in on this computer
+        </label>` : ''}
         <button type="submit" id="login-submit">Sign in</button>
         <p class="login-error hidden"></p>
         <p class="login-hint" id="forgot-link">
@@ -208,7 +212,8 @@ export function mountLogin(onSuccess: () => void): void {
       const session = isRegister
         ? await api.register(username, display || username, password, captcha, email || undefined)
         : await api.login(username, password, captcha);
-      setToken(session.token);
+      setToken(session.token, root.querySelector<HTMLInputElement>('#remember-client')?.checked);
+      root.querySelector<HTMLInputElement>('#f-password')!.value = '';
       store.setSession(session);
       // The auth response carries the PUBLIC profile (no email). Hydrate the
       // private one so settings shows the account's real email/verification state.

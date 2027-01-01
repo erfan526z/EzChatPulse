@@ -1,15 +1,19 @@
-import type { ChatDTO, ChatSummary, FileDTO, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
+import type { ChatDTO, ChatSummary, FileDTO, Lifetime, MessageDTO, ProfileResponse, SearchHit, Session, UserDTO } from './types';
+import { getToken, isDesktop } from './client';
+export { getToken, setToken } from './client';
 
-const TOKEN_KEY = 'chatpulse.token';
-
-export function getToken(): string | null {
-  return localStorage.getItem(TOKEN_KEY);
+export interface AudioTrack {
+  fileId: number;
+  name: string;
+  sender: string;
 }
 
-export function setToken(t: string | null): void {
-  if (t) localStorage.setItem(TOKEN_KEY, t);
-  else localStorage.removeItem(TOKEN_KEY);
-}
+// Desktop hosts use bearer authentication only. Keep the browser's admin
+// cookie out of the dedicated application profile.
+const credentials = isDesktop ? 'omit' : 'same-origin';
+// Keep private desktop attachments in the window's blob cache. An immutable
+// HTTP cache entry can otherwise be reused after a different account signs in.
+const fileCache = isDesktop ? 'no-store' : 'default';
 
 export class ApiError extends Error {
   constructor(
@@ -32,25 +36,54 @@ export interface CaptchaChallenge {
 // <img>/<a> can't send Authorization headers, so files are fetched with
 // the token and exposed as object URLs (cached per file URL).
 const blobCache = new Map<string, string>();
-/** fetches already running, so N renders of one image cost one request */
-const blobInFlight = new Map<string, Promise<string>>();
+const animated = new Set<string>();
 
-export async function authedFileUrl(url: string): Promise<string> {
+export function isAnimatedBlob(blobUrl: string): boolean {
+  return animated.has(blobUrl);
+}
+/** fetches already running, so N renders of one image cost one request */
+const blobInFlight = new Map<string, { promise: Promise<string>; controller: AbortController }>();
+
+export function forgetFile(id: number): void {
+  for (const [url, pending] of blobInFlight) {
+    if (url.split('?')[0] === `/api/files/${id}`) pending.controller.abort();
+  }
+  for (const [url, blob] of blobCache) {
+    if (url.split('?')[0] !== `/api/files/${id}`) continue;
+    URL.revokeObjectURL(blob);
+    animated.delete(blob);
+    blobCache.delete(url);
+  }
+}
+
+/** With cache=false the caller owns the object URL and must revoke it on close. */
+export async function authedFileUrl(url: string, cache = true): Promise<string> {
+  if (!cache) {
+    const res = await fetch(url, { credentials, cache: fileCache, headers: { authorization: `Bearer ${getToken()}` } });
+    if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
+    return URL.createObjectURL(await res.blob());
+  }
   const cached = blobCache.get(url);
   if (cached) return cached;
 
   const running = blobInFlight.get(url);
-  if (running) return running;
+  if (running) return running.promise;
 
+  const controller = new AbortController();
   const job = (async () => {
-    const res = await fetch(url, { headers: { authorization: `Bearer ${getToken()}` } });
+    const res = await fetch(url, {
+      credentials, cache: fileCache, signal: controller.signal, headers: { authorization: `Bearer ${getToken()}` },
+    });
     if (!res.ok) throw new ApiError(res.status, 'Failed to load file');
-    const objUrl = URL.createObjectURL(await res.blob());
+    const blob = await res.blob();
+    controller.signal.throwIfAborted();
+    const objUrl = URL.createObjectURL(blob);
+    if (res.headers.get('x-animated-image') === '1') animated.add(objUrl);
     blobCache.set(url, objUrl);
     return objUrl;
   })().finally(() => blobInFlight.delete(url));
 
-  blobInFlight.set(url, job);
+  blobInFlight.set(url, { promise: job, controller });
   return job;
 }
 
@@ -58,7 +91,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   const headers: Record<string, string> = { ...((options.headers as Record<string, string>) ?? {}) };
   const token = getToken();
   if (token) headers.authorization = `Bearer ${token}`;
-  const res = await fetch(path, { ...options, headers });
+  const res = await fetch(path, { credentials, ...options, headers });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new ApiError(res.status, (body as { error?: string }).error ?? res.statusText, body as Record<string, unknown>);
@@ -69,6 +102,14 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
 export interface CaptchaAnswer {
   token: string;
   answer: string;
+}
+
+export type Digest = 'off' | 'hourly' | 'daily';
+export interface NotificationSettings {
+  pushPublicKey: string | null;
+  mailAvailable: boolean;
+  emailVerified: boolean;
+  digest: Digest;
 }
 
 export const api = {
@@ -111,7 +152,18 @@ export const api = {
         ...(captcha ? { captchaToken: captcha.token, captchaAnswer: captcha.answer } : {}),
       }),
     }),
-  me: () => request<{ user: UserDTO; requireVerifiedEmail?: boolean }>('/api/me'),
+  me: (signal?: AbortSignal) => request<{ user: UserDTO; requireVerifiedEmail?: boolean }>('/api/me', { signal }),
+  notifications: () => request<NotificationSettings>('/api/notifications'),
+  digest: (digest: Digest) => request<NotificationSettings>('/api/notifications/digest', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ digest }),
+  }),
+  subscribePush: (sub: PushSubscription) => request<{ ok: boolean }>('/api/notifications/push', {
+    method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(sub.toJSON()),
+  }),
+  unsubscribePush: (endpoint: string) => request<{ ok: boolean }>('/api/notifications/push', {
+    method: 'DELETE', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ endpoint }),
+    keepalive: true, signal: AbortSignal.timeout(3000),
+  }),
   resendVerification: () =>
     request<{ sent: boolean; to?: string; error?: string }>('/api/me/verify-email', {
       method: 'POST',
@@ -147,8 +199,11 @@ export const api = {
       body: JSON.stringify({ type: 'group', name, userIds }),
     }),
   chat: (id: number) => request<{ chat: ChatDTO }>(`/api/chats/${id}`),
+  chatAudio: (id: number) => request<{ tracks: AudioTrack[] }>(`/api/chats/${id}/audio`),
   messages: (id: number, before?: number) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages${before ? `?before=${before}` : ''}`),
+  messagesSince: (id: number, since: number) =>
+    request<{ messages: MessageDTO[]; hasMore: boolean }>(`/api/chats/${id}/messages?since=${since}`),
   messagesAround: (id: number, around: number, limit = 50) =>
     request<{ messages: MessageDTO[] }>(`/api/chats/${id}/messages?around=${around}&limit=${limit}`),
   search: (q: string, limit = 30) =>
@@ -188,10 +243,20 @@ export const api = {
       method: 'DELETE',
       headers: { 'content-type': 'application/json' },
     }),
-  upload: (file: File, onProgress?: (pct: number) => void) =>
-    new Promise<{ file: FileDTO }>((resolve, reject) => {
-      const fd = new FormData();
-      fd.append('file', file);
+  library: () => request<{
+    files: FileDTO[];
+    usage: { keptBytes: number; keptLimitBytes: number; temporaryBytes: number; temporaryLimitBytes: number };
+  }>('/api/library'),
+  keepFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}/keep`, { method: 'POST' }),
+  deleteFile: (id: number) => request<{ ok: boolean }>(`/api/library/${id}`, { method: 'DELETE' }),
+  upload(file: File, onProgress?: (pct: number) => void, lifetime: Lifetime = 'kept') {
+    const fd = new FormData();
+    fd.append('lifetime', lifetime);
+    fd.append('file', file);
+    // Same-origin XHR always accepts cookies, even with withCredentials=false.
+    // Use the cookie-free fetch path in a desktop profile, including for admins.
+    if (isDesktop) return request<{ file: FileDTO }>('/api/upload', { method: 'POST', body: fd });
+    return new Promise<{ file: FileDTO }>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', '/api/upload');
       const token = getToken();
@@ -214,5 +279,6 @@ export const api = {
       };
       xhr.onerror = () => reject(new ApiError(0, 'Network error'));
       xhr.send(fd);
-    }),
+    });
+  },
 };

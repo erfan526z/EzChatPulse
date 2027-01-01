@@ -1,0 +1,10 @@
+EzChatPulse is distributed under GPL-3.0-or-later. See assets/LICENSE.txt.
+
+This application uses Android Browser Helper (Google LLC), AndroidX (Android
+Open Source Project), and Kotlin components (JetBrains and contributors).
+They are available under the Apache License, Version 2.0, included at
+META-INF/androidx/annotation/annotation/LICENSE.txt.
+
+https://github.com/GoogleChrome/android-browser-helper
+https://developer.android.com/jetpack/androidx
+https://kotlinlang.org/

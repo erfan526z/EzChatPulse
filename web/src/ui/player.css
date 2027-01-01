@@ -1,0 +1,102 @@
+/* Share rows with the pane so the composer can grow without covering Radio. */
+#main-view:has(> .radio-bar:not(.hidden)) {
+  grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+}
+#main-view:has(> .radio-bar:not(.hidden)) #chat-pane {
+  display: grid;
+  grid-row: 1 / -1;
+  grid-column: -2 / -1;
+  grid-template-rows: subgrid;
+  grid-template-columns: minmax(0, 1fr);
+}
+#main-view:has(> .radio-bar:not(.hidden)) #sidebar { grid-row: 1 / -1; }
+#main-view:has(> .radio-bar:not(.hidden)) #empty-state { grid-row: 1 / 4; }
+#chat-header { grid-row: 1; }
+#messages { grid-row: 2; }
+#typing-bar { grid-row: 3; }
+#composer { grid-row: 5; }
+@media (max-width: 51.25rem) {
+  #main-view:has(> .radio-bar:not(.hidden)) #sidebar { grid-row: 1 / 4; }
+}
+
+.radio-bar {
+  grid-row: 4;
+  grid-column: -2 / -1;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: auto auto auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-2) var(--s-3) 0;
+  background: var(--bg-bar);
+  border-top: 1px solid var(--border-strong);
+}
+.radio-bar .icon-btn:disabled { opacity: 0.4; }
+.radio-title, .radio-queue button {
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  text-align: start;
+  font-size: var(--fs-14);
+  font-weight: var(--fw-medium);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.radio-title small {
+  display: block;
+  margin-top: var(--s-1);
+  font-size: var(--fs-12);
+  color: var(--text-2);
+}
+.radio-seek {
+  grid-column: 1 / -1;
+  width: 100%;
+  margin: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.radio-play.icon-btn, .radio-bar .icon-btn:nth-child(2) {
+  background: var(--accent);
+  background-image: var(--accent-image);
+  color: var(--text-on-accent);
+}
+.radio-chat.ci-card {
+  display: flex;
+  border: 1px solid var(--border);
+  margin-bottom: var(--s-3);
+  gap: var(--s-3);
+  align-items: center;
+  cursor: pointer;
+  color: var(--accent);
+  font-size: var(--fs-14);
+}
+.radio-sheet header, .radio-sheet label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s-3);
+  color: var(--text-2);
+  font-size: var(--fs-14);
+}
+.radio-sheet h2 {
+  margin-block: var(--s-2) var(--s-1);
+  font-size: var(--fs-18);
+  overflow-wrap: anywhere;
+}
+.radio-sheet > span { color: var(--text-2); font-size: var(--fs-13); }
+.radio-sheet label { margin-block: var(--s-4); }
+.radio-sheet input { flex: 1; accent-color: var(--accent); }
+.radio-queue {
+  max-height: 45dvh;
+  overflow: auto;
+  border-top: 1px solid var(--border);
+  padding-top: var(--s-2);
+}
+.radio-queue button {
+  display: block;
+  width: 100%;
+  padding: var(--s-3);
+  border-radius: var(--r-bubble);
+}
+.radio-queue button[aria-current="true"] { color: var(--accent); background: var(--accent-soft); }

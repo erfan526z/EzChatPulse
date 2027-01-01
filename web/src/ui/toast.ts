@@ -103,7 +103,7 @@ export function confirmDialog(title: string, body: string, confirmLabel = 'Delet
     const confirm = document.createElement('button');
     confirm.className = 'confirm-delete';
     confirm.textContent = confirmLabel;
-    const close = openModal(root);
+    const close = openModal(root, { onClose: () => finish(false) });
     let done = false;
     const finish = (v: boolean): void => {
       if (done) return;

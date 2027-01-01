@@ -100,18 +100,18 @@ Settings, opening the library screen; do not add a drawer item yet):
 
 **Acceptance checklist**
 
-- [ ] `server/tests/library.test.ts`: kept quota refusal (400, no row, no file
+- [x] `server/tests/library.test.ts`: kept quota refusal (400, no row, no file
       written); temporary upload success; pool eviction removes the oldest rows
       until the new one fits (and their blobs when unreferenced); a blob shared
       by two rows survives deleting one; temporary 10 MB cap; `keep` refuses when
       the kept quota is full; another user's file → 403/404; attached-file
       delete/evict leaves the message with `fileExpired: true` and history still
       lists it.
-- [ ] migration adds only the two columns; no existing migration edited.
-- [ ] `ui:check`: "My cloud" opens the library, an uploaded file shows up, usage
+- [x] migration adds only the two columns; no existing migration edited.
+- [x] `ui:check`: "My cloud" opens the library, an uploaded file shows up, usage
       bar renders, Delete asks first and the row disappears, a message whose file
       was deleted shows the generic placeholder.
-- [ ] phone 390 × 844 clean; tokens only.
+- [x] phone 390 × 844 clean; tokens only.
 
 **Non-goals**: folders, search in the library, share links, admin UI, inactivity
 cleanup, E2EE.
@@ -137,11 +137,11 @@ two-option choice: **Temporary** / **My cloud**.
 
 **Acceptance checklist**
 
-- [ ] dialog shows the two options with the right default per type — ui:check
+- [x] dialog shows the two options with the right default per type — ui:check
       for a PNG (Temporary preselected) and a .txt (My cloud selected)
-- [ ] uploads carry `lifetime`; server honours it (tests from A cover the rest)
-- [ ] evicted temporary bubble shows the generic placeholder in an open chat
-- [ ] tokens only; no colour noise in the dialog
+- [x] uploads carry `lifetime`; server honours it (tests from A cover the rest)
+- [x] evicted temporary bubble shows the generic placeholder in an open chat
+- [x] tokens only; no colour noise in the dialog
 
 ---
 
@@ -181,13 +181,13 @@ singleton with a queue of file ids.
 
 **Acceptance checklist**
 
-- [ ] playing an audio message shows the bar; switching chat keeps the bar and
+- [x] playing an audio message shows the bar; switching chat keeps the bar and
       playback (ui:check: bar exists, `<audio>` exists and is playing)
-- [ ] `ended` advances the queue; next/prev work; close stops and hides the bar
-- [ ] state survives a reload (queue + position restored, paused)
-- [ ] space toggles play/pause when the bar has focus
-- [ ] composer is not covered at 390 × 844; no JS errors
-- [ ] server: only if you add Range (then a 206 test)
+- [x] `ended` advances the queue; next/prev work; close stops and hides the bar
+- [x] state survives a reload (queue + position restored, paused)
+- [x] space toggles play/pause when the bar has focus
+- [x] composer is not covered at 390 × 844; no JS errors
+- [x] server: only if you add Range (then a 206 test) — authenticated blobs, no Range
 
 **Non-goals**: server-side playlists, cross-device resume, podcasts, video.
 
@@ -208,10 +208,10 @@ singleton with a queue of file ids.
 
 **Acceptance checklist**
 
-- [ ] video bubble → lightbox video, closing removes/pauses the element
+- [x] video bubble → lightbox video, closing removes/pauses the element
       (ui:check asserts element state)
-- [ ] autoplay toggle exists in settings and changes animated-image behaviour
-- [ ] image bubbles / lightbox checks unchanged; 390 × 844 clean
+- [x] autoplay toggle exists in settings and changes animated-image behaviour
+- [x] image bubbles / lightbox checks unchanged; 390 × 844 clean
 
 ---
 
@@ -234,6 +234,10 @@ while the socket was down — not just the newest page.
 - Acceptance in the PR: server tests above, plus the scenario you ran (two
   clients, drop one socket, send more messages than one page on the other,
   reconnect → no hole). Say what you ran.
+  - [x] Server: ascending exclusive cursor, default and maximum page sizes,
+        `hasMore`, membership, visibility and `since=0`.
+  - [x] Two browser sessions: disconnected one, sent 65 messages from the other,
+        reconnected and verified the complete sequence appeared exactly once.
 
 ---
 

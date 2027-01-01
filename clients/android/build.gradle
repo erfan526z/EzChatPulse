@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application' version '8.13.2'
+}
+
+// clients/build.mjs supplies validated versions and the single trusted origin.
+def site = providers.gradleProperty('clientOrigin').get()
+def uri = new URI(site)
+if (uri.scheme != 'https' || !uri.host || uri.userInfo || uri.path || uri.query || uri.fragment) {
+    throw new GradleException('Expected an HTTPS origin')
+}
+def statements = [[relation: ['delegate_permission/common.handle_all_urls'],
+                   target: [namespace: 'web', site: site]]]
+
+android {
+    namespace = 'org.ezchatpulse.client'
+    compileSdk = 36
+    buildToolsVersion = '36.0.0'
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = 'org.ezchatpulse.client'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = providers.gradleProperty('clientCode').get().toInteger()
+        versionName = providers.gradleProperty('clientVersion').get()
+        manifestPlaceholders = [siteHost: uri.host, launchUrl: site + '/?client=android-v1']
+        resValue 'string', 'origin', site
+        resValue 'string', 'asset_statements', groovy.json.JsonOutput.toJson(statements).replace('"', '\\"')
+    }
+
+    sourceSets.main.res.srcDir 'build/generated/client/res'
+    sourceSets.main.assets.srcDir 'build/generated/client/assets'
+    buildTypes {
+        debug {
+            applicationIdSuffix = '.debug'
+            versionNameSuffix = '-debug'
+        }
+        release {
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            // The release job signs the final APK separately. Gradle never sees the signing key.
+        }
+    }
+}
+
+dependencies {
+    implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
+}
+
+configurations.configureEach {
+    if (name in ['debugCompileClasspath', 'debugRuntimeClasspath', 'releaseCompileClasspath', 'releaseRuntimeClasspath']) {
+        resolutionStrategy.activateDependencyLocking()
+    }
+}

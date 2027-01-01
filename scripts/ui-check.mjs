@@ -14,6 +14,7 @@
  * geometry was asserted.
  */
 import { createRequire } from 'node:module';
+import { createECDH, randomBytes } from 'node:crypto';
 import { existsSync } from 'node:fs';
 
 const ROOT = new URL('..', import.meta.url).pathname;
@@ -79,8 +80,19 @@ const browser = await chromium.launch({
   args: ['--no-proxy-server'],
 });
 
+// A long-running Vite server appends ?t=... after an edit. Importing the
+// unversioned path would create a second store or disconnected ChatSocket.
+function installModuleHelper() {
+  window.appModule = path => {
+    const url = new URL(`/src/${path}.ts`, location.href).href;
+    const loaded = performance.getEntriesByType('resource').find(r => r.name === url || r.name.startsWith(url + '?'));
+    return import(loaded?.name ?? url);
+  };
+}
+
 async function session(width, height) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1 });
+  await ctx.addInitScript(installModuleHelper);
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -286,6 +298,372 @@ const openChat = async (page, name) => {
 }
 
 
+// ── native clients: hosted desktop window and Android browser session ───
+{
+  const ctx = await browser.newContext({
+    viewport: { width: 1080, height: 760 },
+    userAgent: 'Mozilla/5.0 EzChatPulseDesktop/1',
+  });
+  await ctx.addInitScript(installModuleHelper);
+  const errors = [];
+  ctx.on('page', p => p.on('pageerror', e => errors.push(e.message)));
+  const page = await ctx.newPage();
+  await page.addInitScript(() => {
+    window.notices = [];
+    window.activations = [];
+    window.chrome.webview = { postMessage: value => window.activations.push(value) };
+    window.Notification = class {
+      static permission = 'granted';
+      constructor(title, options) {
+        Object.assign(this, { title, ...options, closed: false });
+        window.notices.push(this);
+      }
+      close() { this.closed = true; this.onclose?.(); }
+    };
+  });
+  const versions = [];
+  await ctx.route('**/api/client-info', route => {
+    versions.push(route.request().headers().authorization);
+    return route.continue();
+  });
+  await page.goto(BASE);
+  const remember = page.locator('#remember-client');
+  await remember.waitFor();
+  check('desktop sign-in defaults to a window session and fits the card', !await remember.isChecked() &&
+    await remember.evaluate(el => el.closest('form').scrollWidth <= el.closest('form').clientWidth));
+  const login = async (target, keep) => {
+    await target.fill('#f-username', USER);
+    await target.fill('#f-password', PASS);
+    await target.locator('#remember-client').setChecked(keep);
+    await target.click('#login-submit');
+    await target.waitForSelector('.chat-item');
+  };
+  await login(page, false);
+  check('desktop login does not leave a persistent bearer token or admin cookie',
+    await page.evaluate(() => !!sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token'))
+    && (await ctx.cookies()).length === 0);
+  check('desktop clears the password and keeps the selected token lifetime on refresh',
+    await page.evaluate(async () => {
+      const { getToken, setToken } = await window.appModule('client');
+      setToken(getToken());
+      return !document.querySelector('#f-password').value && !!sessionStorage.getItem('chatpulse.token') &&
+        !localStorage.getItem('chatpulse.token');
+    }));
+  const uploaded = await page.evaluate(async () => {
+    const { api, authedFileUrl, forgetFile } = await window.appModule('api');
+    const body = 'desktop upload ' + crypto.randomUUID();
+    const { file } = await api.upload(new File([body], 'test.txt', { type: 'text/plain' }), undefined, 'temporary');
+    const original = window.fetch;
+    let policy;
+    window.fetch = (url, opts) => {
+      if (url === file.url) policy = opts.cache;
+      return original(url, opts);
+    };
+    try {
+      const content = await (await fetch(await authedFileUrl(file.url))).text();
+      return { correct: file.temporary && content === body, policy };
+    } finally { window.fetch = original; forgetFile(file.id); await api.deleteFile(file.id); }
+  });
+  check('an authenticated desktop upload and download leave no browser admin cookie',
+    uploaded.correct && (await ctx.cookies()).length === 0);
+  check('desktop attachments stay out of the persistent HTTP cache', uploaded.policy === 'no-store');
+  await page.reload();
+  await page.waitForSelector('.chat-item');
+  check('desktop can reload in place and the version probe sends no session',
+    versions.length === 2 && versions.every(v => !v));
+  await page.click('#btn-me');
+  await page.waitForSelector('#set-offline-notifications:not([hidden])');
+  check('desktop offers digests and tray notifications without a browser push toggle',
+    await page.locator('[data-digest=off]').isVisible() && await page.locator('#set-push').count() === 0);
+  await page.getByLabel('Notifications on this device').click();
+  await page.locator('[data-sound=silent]').click();
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.settings-screen', { state: 'detached' });
+  const result = await page.evaluate(async () => {
+    const { notifyMessage, setNotifyPrefs } = await window.appModule('ui/notifications');
+    const { store } = await window.appModule('store');
+    const chat = [...store.state.chats.values()].find(c => c.name === 'Our Group');
+    const message = { text: 'synthetic preview', kind: 'text', senderId: -1 };
+    await notifyMessage(chat, message);
+    await notifyMessage(chat, message);
+    const [first, second] = window.notices;
+    second.onclick();
+    setNotifyPrefs({ showText: false });
+    await notifyMessage(chat, message);
+    const third = window.notices[2];
+    setNotifyPrefs({ enabled: false });
+    return {
+      merged: first.closed && first.body === message.text && second.body === '2 new messages' && second.silent,
+      opened: second.closed && store.state.activeChatId === chat.id,
+      private: third.body === '1 new message' && third.closed,
+    };
+  });
+  check('desktop merges a burst and preserves silent mode', result.merged);
+  check('clicking the desktop notification opens its conversation', result.opened);
+  check('activation sends only the fixed restore message to WebView2',
+    await page.evaluate(() => JSON.stringify(window.activations) === '["ezchatpulse:activate"]'));
+  check('desktop hides previews on request and clears notices on opt-out', result.private);
+  // Replay an already delivered message instead of relying on the order of the
+  // demo data. Never forward a test read receipt to the server.
+  await page.waitForSelector('.msg-row');
+  await page.fill('#msg-input', 'session-only draft');
+  await page.waitForFunction(() => Object.keys(sessionStorage).some(k => k.startsWith('chatpulse.drafts.v1.')));
+  check('default desktop drafts stay in the window and are private to the signed-in account',
+    await page.evaluate(async () => {
+      const { getDraft, useDesktopDrafts } = await window.appModule('ui/drafts');
+      const { store } = await window.appModule('store');
+      const id = store.state.session.user.id;
+      const chatId = store.state.activeChatId;
+      useDesktopDrafts(id + 1, sessionStorage);
+      const other = getDraft(chatId);
+      useDesktopDrafts(id, sessionStorage);
+      return other === undefined && getDraft(chatId)?.text === 'session-only draft' &&
+        !Object.keys(localStorage).some(k => k.startsWith('chatpulse.drafts.'));
+    }));
+  const tray = await page.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    const { api } = await window.appModule('api');
+    const { setNotifyPrefs } = await window.appModule('ui/notifications');
+    const chat = [...store.state.chats.values()].find(c => store.chatTitle(c) === 'Sina');
+    const { messages } = await api.messages(chat.id);
+    const msg = messages.find(m => m.senderId !== store.state.session.user.id);
+    const send = socket.send;
+    const reads = [];
+    socket.send = m => { if (m.t === 'read') reads.push(m); };
+    try {
+      setNotifyPrefs({ enabled: true });
+      socket.dispatch({ t: 'msg.new', msg });
+      window.notices.at(-1).onclick();
+      const deadline = performance.now() + 4000;
+      while (chat.loadingHistory && performance.now() < deadline) await new Promise(resolve => setTimeout(resolve, 25));
+      const history = store.activeChat() === chat && chat.messages.length === messages.length && messages.length > 1;
+      reads.length = 0;
+      const before = chat.unread;
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => false });
+      socket.dispatch({ t: 'msg.new', msg });
+      const notice = window.notices.at(-1);
+      const held = !reads.length && chat.unread === before + 1 && !notice.closed;
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      window.dispatchEvent(new Event('focus'));
+      return { history, held, restored: chat.unread === 0 && reads.length === 1 && reads[0].cid === chat.id && notice.closed };
+    } finally {
+      socket.send = send;
+      delete document.hasFocus;
+      setNotifyPrefs({ enabled: false });
+    }
+  });
+  check('opening an incoming notice loads the rest of the conversation', tray.history);
+  check('a background desktop window leaves new messages unread', tray.held);
+  check('restoring the active conversation clears its notice and acknowledges it', tray.restored);
+  await page.close();
+  const again = await ctx.newPage();
+  await again.goto(BASE);
+  await again.waitForSelector('#login-submit');
+  check('quitting the default desktop session requires a fresh login',
+    await again.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  await login(again, true);
+  await openChat(again, 'Our Group');
+  check('the next sign-in has no draft from the closed window', await again.inputValue('#msg-input') === '');
+  await again.fill('#msg-input', 'remembered desktop draft');
+  await again.waitForFunction(() => Object.keys(localStorage).some(k => k.startsWith('chatpulse.drafts.v1.')));
+  await again.close();
+  const remembered = await ctx.newPage();
+  await remembered.goto(BASE);
+  await remembered.waitForSelector('.chat-item');
+  check('remembering a desktop session survives a new window', await remembered.evaluate(() =>
+    !!localStorage.getItem('chatpulse.token') && !sessionStorage.getItem('chatpulse.token')));
+  await openChat(remembered, 'Our Group');
+  check('a remembered desktop session restores its draft', await remembered.inputValue('#msg-input') === 'remembered desktop draft');
+  await remembered.route('**/api/me', r => r.fulfill({ status: 503 }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('temporary server failure preserves a remembered desktop session',
+    await remembered.evaluate(() => !!localStorage.getItem('chatpulse.token')));
+  await remembered.unroute('**/api/me');
+  await remembered.click('#login-view [role=alert] button');
+  await remembered.waitForSelector('.chat-item');
+  await remembered.click('#btn-me');
+  await remembered.click('#set-account .danger');
+  await remembered.waitForSelector('#login-submit');
+  check('desktop logout clears both session stores', await remembered.evaluate(() =>
+    !localStorage.getItem('chatpulse.token') && !sessionStorage.getItem('chatpulse.token')));
+  await remembered.route('**/api/client-info', route => route.abort());
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('a failed compatibility request offers a retry without showing a login form',
+    await remembered.locator('#login-view [role=alert] button').isVisible() && !await remembered.locator('#login-form').count());
+  await remembered.route('**/api/client-info', route => route.fulfill({ json: {
+    apiVersions: [1], minimumShell: { desktop: 2, android: 1 },
+  } }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-view [role=alert]');
+  check('a required shell upgrade is explained before collecting credentials',
+    /update/i.test(await remembered.innerText('#login-view')) && !await remembered.locator('#f-password').count());
+  await remembered.route('**/api/client-info', route => route.fulfill({ status: 404 }));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-form');
+  check('a server predating version discovery still opens in the desktop app',
+    await remembered.locator('#remember-client').isVisible());
+  await remembered.evaluate(() => localStorage.setItem('chatpulse.token', 'expired-test-session'));
+  await remembered.reload();
+  await remembered.waitForSelector('#login-submit');
+  check('a 401 clears an expired desktop token and offers sign-in',
+    await remembered.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  await remembered.evaluate(token => sessionStorage.setItem('chatpulse.token', token), auth.token);
+  await remembered.reload();
+  await remembered.waitForSelector('.chat-item');
+  await remembered.route('**/api/me', route => route.fulfill({ status: 401 }));
+  await remembered.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await remembered.waitForSelector('#login-submit');
+  check('restoring a desktop window rechecks a session revoked while it was in the tray',
+    await remembered.evaluate(() => !sessionStorage.getItem('chatpulse.token') && !localStorage.getItem('chatpulse.token')));
+  check('no JS errors (desktop client)', !errors.length, errors.join(' | '));
+  await ctx.close();
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  await phone.addInitScript(installModuleHelper);
+  const mobile = await phone.newPage();
+  mobile.on('pageerror', e => errors.push(e.message));
+  const chats = await (await fetch(`${BASE}/api/chats`, { headers: { authorization: `Bearer ${auth.token}` } })).json();
+  const group = chats.chats.find(c => c.name === 'Our Group');
+  await mobile.goto(BASE);
+  await mobile.waitForSelector('#login-submit');
+  check('the normal phone sign-in screen stays unchanged', !await mobile.locator('#remember-client').count());
+  await mobile.setViewportSize({ width: 390, height: 397 });
+  await mobile.focus('#f-password');
+  check('the keyboard-height Android sign-in view keeps the primary button in reach',
+    await mobile.evaluate(() => document.querySelector('#login-submit').getBoundingClientRect().bottom <= innerHeight));
+  await mobile.locator('[data-tab=register]').click();
+  await mobile.locator('#login-submit').scrollIntoViewIfNeeded();
+  check('the longer signup form scrolls above the Android keyboard', await mobile.evaluate(() =>
+    document.querySelector('#login-view').scrollTop > 0 &&
+    document.querySelector('#login-submit').getBoundingClientRect().bottom <= innerHeight + 1));
+  await mobile.setViewportSize({ width: 390, height: 844 });
+  await mobile.evaluate(token => localStorage.setItem('chatpulse.token', token), auth.token);
+  await mobile.goto(`${BASE}/?open=${group.id}&client=android-v1`);
+  await mobile.waitForSelector('.msg-row');
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  check('Android shares the site session and consumes the chat link without losing the client version',
+    /Our Group/.test(await mobile.innerText('#chat-header')) && new URL(mobile.url()).search === '?client=android-v1');
+  check('the Android conversation fits 390 × 844 including the composer', await mobile.evaluate(() =>
+    document.documentElement.scrollWidth <= innerWidth && document.querySelector('#composer').getBoundingClientRect().bottom <= innerHeight + 1));
+  check('an Android chat left in the background stays unread until the app is visible', await mobile.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    const chat = store.activeChat();
+    const incoming = chat.messages.find(m => m.senderId !== store.state.session.user.id);
+    const start = chat.unread;
+    const send = socket.send;
+    const reads = [];
+    socket.send = m => { if (m.t === 'read') reads.push(m); };
+    try {
+      Object.defineProperty(document, 'hasFocus', { configurable: true, value: () => true });
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+      socket.dispatch({ t: 'msg.new', msg: incoming });
+      if (chat.unread !== start + 1 || reads.length) return false;
+      delete document.visibilityState;
+      document.dispatchEvent(new Event('visibilitychange'));
+      return chat.unread === 0 && reads.length === 1 && reads[0].cid === chat.id;
+    } finally {
+      delete document.visibilityState;
+      delete document.hasFocus;
+      socket.send = send;
+    }
+  }));
+  // Hold the normal backoff long enough that only foregrounding the activity
+  // can reconnect it. Android often resumes with the previous timer frozen.
+  await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    socket.reconnectDelay = 60_000;
+    socket.ws.close();
+  });
+  await mobile.waitForSelector('.conn-offline', { state: 'attached' });
+  let reopened = 0;
+  mobile.on('websocket', () => { reopened++; });
+  const caughtUp = mobile.waitForResponse(r => r.url().includes(`/api/chats/${group.id}/messages?since=`),
+    { timeout: 8000 });
+  const delayedRead = await mobile.evaluate(async () => {
+    const { store } = await window.appModule('store');
+    const { socket } = await window.appModule('ws');
+    store.activeChat().unread = 1;
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('online'));
+    window.dispatchEvent(new Event('focus'));
+    return store.activeChat().unread === 1 && socket.retryTimer === undefined;
+  });
+  await caughtUp;
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  await mobile.waitForFunction(async () => (await window.appModule('store')).store.activeChat().unread === 0);
+  check('resuming Android starts one immediate reconnect and acknowledges after catch-up', delayedRead && reopened === 1);
+  await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
+    socket.ws.close();
+  });
+  await mobile.waitForSelector('.conn-offline', { state: 'attached' });
+  const paused = await mobile.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    window.dispatchEvent(new Event('online'));
+    const idle = socket.retryTimer === undefined && socket.ws.readyState === WebSocket.CLOSED;
+    delete document.visibilityState;
+    document.dispatchEvent(new Event('visibilitychange'));
+    return idle;
+  });
+  await mobile.waitForSelector('.conn-online', { state: 'attached' });
+  check('a disconnected Android activity defers retries while hidden and reconnects on return', paused && reopened === 2);
+  await mobile.goBack();
+  await mobile.waitForSelector('.chat-item');
+  check('Android back returns to the list', await mobile.locator('#sidebar').isVisible() && !errors.length, errors.join(' | '));
+  // Chrome's Android Back may skip programmatically created history when
+  // an external notification is opened before the first in-page gesture.
+  await mobile.addInitScript(() => {
+    Object.defineProperty(navigator, 'userActivation', { value: { hasBeenActive: false } });
+    const BrowserWatcher = window.CloseWatcher;
+    window.CloseWatcher = class extends BrowserWatcher {
+      constructor(...args) { super(...args); window.chatWatcher = this; }
+    };
+  });
+  await mobile.goto(`${BASE}/?open=${group.id}&client=android-v1`);
+  await mobile.waitForSelector('.msg-row');
+  await mobile.evaluate(() => window.chatWatcher.requestClose());
+  await mobile.waitForSelector('.chat-item');
+  check('the first Android system Back after a notification also stays in the app',
+    await mobile.locator('#sidebar').isVisible() && new URL(mobile.url()).search === '?client=android-v1' &&
+    !errors.length, errors.join(' | '));
+  await mobile.route('**/api/client-info', route => route.fulfill({ json: {
+    apiVersions: [1], minimumShell: { desktop: 1, android: 2 },
+  } }));
+  await mobile.reload();
+  await mobile.waitForSelector('#login-view [role=alert]');
+  check('Android still checks its own minimum version on reload after following a link',
+    /update/i.test(await mobile.innerText('#login-view')) &&
+    await mobile.evaluate(() => !!localStorage.getItem('chatpulse.token')));
+  await mobile.unroute('**/api/client-info');
+  await mobile.reload();
+  await mobile.waitForSelector('.chat-item');
+  const browserTab = await phone.newPage();
+  await browserTab.goto(BASE);
+  await browserTab.waitForSelector('.chat-item');
+  await browserTab.click('#btn-me');
+  await browserTab.click('#set-account .danger');
+  await browserTab.waitForSelector('#login-submit');
+  await mobile.waitForSelector('#login-submit');
+  check('signing out in the browser also closes the Android conversation session',
+    !await mobile.locator('.chat-item').count() && !errors.length, errors.join(' | '));
+  await mobile.evaluate(() => localStorage.setItem('chatpulse.token', 'old-session'));
+  await mobile.route('**/api/me', async route => {
+    await browserTab.evaluate(token => localStorage.setItem('chatpulse.token', token), auth.token);
+    await route.fulfill({ status: 401 });
+  }, { times: 1 });
+  await mobile.reload();
+  await mobile.waitForSelector('.chat-item');
+  check('a delayed rejection of an old session leaves a newer browser login intact',
+    await mobile.evaluate(token => localStorage.getItem('chatpulse.token') === token, auth.token) && !errors.length,
+    errors.join(' | '));
+  await phone.close();
+}
+
 // ── notifications: the "tab is alive" path ────────────────────────────────
 {
   const { ctx, page, errors } = await session(390, 844);
@@ -308,8 +686,8 @@ const openChat = async (page, name) => {
     return {
       navItem: [...document.querySelectorAll('.set-nav-item')].some((n) => /Notifications/.test(n.textContent || '')),
       rows: sec.querySelectorAll('.set-row').length,
-      switches: sec.querySelectorAll('.set-switch').length,
-      chips: [...sec.querySelectorAll('.set-chip')].map((c) => c.textContent),
+      switches: sec.querySelectorAll('.set-switch:not(#set-push)').length,
+      chips: [...sec.querySelectorAll('[data-sound]')].map((c) => c.textContent),
     };
   });
   check('settings has a Notifications section with its nav entry', Boolean(section?.navItem), JSON.stringify(section));
@@ -329,7 +707,7 @@ const openChat = async (page, name) => {
   const afterOff = await page.evaluate(() => {
     const sec = document.querySelector('#set-notifications');
     const switches = [...sec.querySelectorAll('.set-switch')];
-    const chips = [...sec.querySelectorAll('.set-chip')];
+    const chips = [...sec.querySelectorAll('[data-sound]')];
     return {
       enabled: JSON.parse(localStorage.getItem('chatpulse.notify.v1') || '{}').enabled,
       textDisabled: switches[1].disabled,
@@ -349,6 +727,193 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── offline notifications: real worker, simulated browser enrollment and mail settings ──
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['notifications'], { origin: BASE });
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  const settings = {
+    digest: 'off', mailAvailable: true, emailVerified: true,
+    pushPublicKey: createECDH('prime256v1').generateKeys().toString('base64url'),
+  };
+  const sub = {
+    endpoint: 'https://fcm.googleapis.com/wp/synthetic-ui-check',
+    keys: { p256dh: createECDH('prime256v1').generateKeys().toString('base64url'), auth: randomBytes(16).toString('base64url') },
+  };
+  const changes = [];
+  await page.route('**/api/notifications**', async route => {
+    const req = route.request();
+    if (req.url().endsWith('/push')) {
+      changes.push([req.method(), req.postDataJSON().endpoint === sub.endpoint]);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (req.url().endsWith('/digest')) settings.digest = req.postDataJSON().digest;
+    await route.fulfill({ json: settings });
+  });
+  await page.evaluate(data => {
+    let active = null;
+    PushManager.prototype.getSubscription = async () => active;
+    PushManager.prototype.subscribe = async options => {
+      if (!options.userVisibleOnly || options.applicationServerKey?.length !== 65) throw new Error('Bad VAPID key');
+      active = { ...data, toJSON: () => data, unsubscribe: async () => { active = null; return true; } };
+      return active;
+    };
+  }, sub);
+  await page.click('#btn-me');
+  const panel = page.locator('#set-offline-notifications');
+  await panel.waitFor({ state: 'visible' });
+  const push = page.locator('#set-push');
+  check('background push is opt-in and needs notification permission and the master switch',
+    await push.isDisabled() && await push.getAttribute('aria-checked') === 'false');
+  check('email digest starts off and can be set independently',
+    await panel.locator('[data-digest=off]').getAttribute('aria-pressed') === 'true' &&
+    await panel.locator('[data-digest=hourly]').isEnabled());
+  for (const cadence of ['hourly', 'daily', 'off']) {
+    await panel.locator(`[data-digest=${cadence}]`).click();
+    await page.waitForSelector(`[data-digest=${cadence}][aria-pressed=true]`);
+    check(`saves the ${cadence} email digest choice`, settings.digest === cadence);
+  }
+  check('offline notification controls fit a phone', await panel.evaluate(p =>
+    p.scrollWidth <= p.clientWidth + 1 && p.getBoundingClientRect().right <= innerWidth));
+  const master = page.locator('#set-notifications .set-switch').first();
+  await master.click();
+  await page.click('[data-sound=silent]');
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  check('only an explicit gesture registers this push device', JSON.stringify(changes) === '[["PUT",true]]');
+
+  const worker = ctx.serviceWorkers().find(w => w.url().endsWith('/sw.js'));
+  const show = async (device, count) => worker.evaluate(async payload => {
+    await self.showPush({ json: () => payload });
+    return (await self.registration.getNotifications({ tag: `chat-${payload.chatId}` }))
+      .map(n => [n.title, n.body, n.silent, n.data.chatId]);
+  }, { device, count, chatId: 911, text: 'do not reveal' });
+  check('a push for another device is ignored', (await show('another-device', 1)).length === 0);
+  // Dispatch a real browser push event without contacting a push provider.
+  const cdp = await ctx.newCDPSession(page);
+  const registration = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('No service worker registration')), 5000);
+    cdp.on('ServiceWorker.workerRegistrationUpdated', event => {
+      const reg = event.registrations.find(r => r.scopeURL === new URL('/', BASE).href && !r.isDeleted);
+      if (reg) { clearTimeout(timer); resolve(reg.registrationId); }
+    });
+  });
+  await cdp.send('ServiceWorker.enable');
+  await cdp.send('ServiceWorker.deliverPushMessage', {
+    origin: new URL(BASE).origin, registrationId: await registration,
+    data: JSON.stringify({ device: sub.keys.p256dh, chatId: 911, count: 1, text: 'do not reveal' }),
+  });
+  const first = await worker.evaluate(async () => {
+    const deadline = Date.now() + 3000;
+    do {
+      const list = await self.registration.getNotifications({ tag: 'chat-911' });
+      if (list.length) return list.map(n => [n.title, n.body, n.silent, n.data.chatId]);
+      await new Promise(resolve => setTimeout(resolve, 25));
+    } while (Date.now() < deadline);
+    return [];
+  });
+  await cdp.detach();
+  check('offline push hides content, follows silent mode and carries the click target',
+    JSON.stringify(first) === '[["EzChatPulse","1 new message",true,911]]', JSON.stringify(first));
+  const second = await show(sub.keys.p256dh, 2);
+  check('the worker merges bursts into one count per chat',
+    second.length === 1 && second[0][1] === '3 new messages', JSON.stringify(second));
+  const concurrent = await worker.evaluate(async device => {
+    await Promise.all([2, 4, 1].map(count => self.showPush({ json: () => ({ device, chatId: 911, count }) })));
+    return (await self.registration.getNotifications({ tag: 'chat-911' })).map(n => n.body);
+  }, sub.keys.p256dh);
+  check('events delivered together after reconnect retain every count',
+    JSON.stringify(concurrent) === '["10 new messages"]', JSON.stringify(concurrent));
+  const revoked = page.waitForResponse(r => r.url().endsWith('/notifications/push') && r.request().method() === 'DELETE');
+  await master.click();
+  await revoked;
+  check('master off unregisters the device and blocks late deliveries',
+    (await show(sub.keys.p256dh, 1)).length === 0 && await push.isDisabled() && changes.at(-1)?.[0] === 'DELETE');
+
+  await master.click();
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  const beforeSync = changes.length;
+  await page.evaluate(async () => {
+    const { api } = await window.appModule('api');
+    const { store } = await window.appModule('store');
+    const { disablePush, syncPush } = await window.appModule('push');
+    const original = api.notifications;
+    api.notifications = async () => {
+      const current = await original();
+      await disablePush();
+      return current;
+    };
+    try { await syncPush(store.state.session.user.id, true); }
+    finally { api.notifications = original; }
+  });
+  check('turning off push during a settings refresh cannot re-register a browser',
+    changes.length === beforeSync + 1 && changes.at(-1)?.[0] === 'DELETE' &&
+    !(await page.evaluate(() => caches.has('chatpulse-push-v1'))));
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  const silentUpdate = await page.evaluate(async () => {
+    const { disablePush, pushEnabled, updatePushSound } = await window.appModule('push');
+    const { store } = await window.appModule('store');
+    const original = Cache.prototype.match;
+    let interrupted = false;
+    Cache.prototype.match = async function (...args) {
+      const current = await original.apply(this, args);
+      if (current && !interrupted) {
+        interrupted = true;
+        await disablePush();
+      }
+      return current;
+    };
+    try { await updatePushSound(false); } finally { Cache.prototype.match = original; }
+    const { api } = await window.appModule('api');
+    const settings = await api.notifications();
+    return interrupted && !await pushEnabled(store.state.session.user.id, settings.pushPublicKey);
+  });
+  check('a delayed sound change cannot restore consent after opt-out',
+    silentUpdate && (await show(sub.keys.p256dh, 1)).length === 0);
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  await push.click();
+  await page.waitForSelector('#set-push.on:enabled');
+  await page.evaluate(async () => {
+    const { syncPush } = await window.appModule('push');
+    await syncPush(-1, true);
+  });
+  check('another account cannot inherit an opted-in browser subscription',
+    !(await page.evaluate(() => caches.has('chatpulse-push-v1'))) && changes.at(-1)?.[0] === 'DELETE');
+  await page.keyboard.press('Escape');
+  await panel.waitFor({ state: 'detached' });
+  settings.emailVerified = false;
+  settings.pushPublicKey = null;
+  await page.click('#btn-me');
+  await panel.waitFor({ state: 'visible' });
+  check('missing server push configuration and unverified email disable only the affected choices',
+    await push.isDisabled() && await panel.locator('[data-digest=daily]').isDisabled() && await master.isEnabled());
+  check('no JS errors (offline notifications)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── an older server still supports local notifications ───────────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  await ctx.grantPermissions(['notifications'], { origin: BASE });
+  await page.route('**/api/notifications', route => route.fulfill({ status: 404 }));
+  const old = page.waitForResponse(r => r.url().endsWith('/api/notifications'));
+  await page.click('#btn-me');
+  await old;
+  await page.locator('#set-notifications .set-switch').first().click();
+  await page.waitForSelector('#set-notifications .set-switch.on');
+  check('a server without the offline API still offers live alerts',
+    await page.locator('#set-offline-notifications').isHidden() && !errors.length, errors.join(' | '));
+  await ctx.close();
+}
 
 
 // ── late thumbnails must not strand the list above the newest message ──────
@@ -458,7 +1023,7 @@ const openChat = async (page, name) => {
   await page.waitForTimeout(700);
 
   const order = await page.evaluate(async () => {
-    const mod = await import('/src/store.ts');
+    const mod = await window.appModule('store');
     const store = mod.store;
     const chatId = store.state.activeChatId;
     const chat = store.state.chats.get(chatId);
@@ -567,6 +1132,7 @@ const openChat = async (page, name) => {
     previewImg: Boolean(document.querySelector('.send-file-preview img')),
     name: document.querySelector('.send-file-preview .file-name')?.textContent,
   }));
+  check('an image defaults to Temporary', await page.locator('.file-lifetime [aria-pressed=true]').textContent() === 'Temporary');
   // the dev dataset is persistent: count rows with this caption before sending
   const capBefore = await page.locator('.msg-row').filter({ hasText: 'picker caption text' }).count();
   await page.fill('.send-file-caption', 'picker caption text');
@@ -1001,6 +1567,209 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+// ── Video and animated pictures: real browser decoders, no external media ──
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const stamp = Date.now();
+  await openChat(page, 'Dr. Green');
+  async function send(name, mimeType, buffer) {
+    const caption = `media ${stamp} ${name}`;
+    await page.setInputFiles('#file-input', { name, mimeType, buffer });
+    await page.fill('.send-file-caption', caption);
+    await page.click('.modal-overlay.show .confirm-send');
+    const row = page.locator('.msg-row:not(.pending)').filter({ hasText: caption });
+    await row.waitFor();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+    return row;
+  }
+  const clip = await page.evaluate(async () => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 180;
+    const context = canvas.getContext('2d');
+    const stream = canvas.captureStream(12);
+    const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8' });
+    const chunks = [];
+    recorder.ondataavailable = e => chunks.push(e.data);
+    const done = new Promise(resolve => { recorder.onstop = resolve; });
+    recorder.start();
+    for (let i = 0; i < 12; i++) {
+      context.fillStyle = `hsl(${i * 15} 60% 50%)`;
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      await new Promise(resolve => setTimeout(resolve, 90));
+    }
+    recorder.stop();
+    await done;
+    stream.getTracks().forEach(t => t.stop());
+    return [...new Uint8Array(await new Blob(chunks).arrayBuffer())];
+  });
+  const videoRow = await send(`clip-${stamp}.webm`, 'video/webm', Buffer.from(clip));
+  const poster = videoRow.locator('.video-poster');
+  await poster.locator('canvas').waitFor();
+  check('video bubble has a decoded poster and a play badge', await poster.locator('canvas').evaluate(canvas =>
+    canvas.width === 320 && canvas.getContext('2d').getImageData(0, 0, 1, 1).data[3] > 0) &&
+    await poster.locator('.media-badge').isVisible());
+  await poster.click();
+  await page.waitForFunction(() => document.querySelector('#lightbox video')?.readyState >= 1);
+  const player = await page.locator('#lightbox video').elementHandle();
+  check('lightbox video is inline, authenticated and paused with controls', await player.evaluate(v =>
+    v.src.startsWith('blob:') && v.controls && v.playsInline && v.preload === 'metadata' && !v.autoplay && v.paused));
+  await player.evaluate(v => v.play());
+  await page.keyboard.press('Escape');
+  check('Escape pauses and removes the video while leaving the chat open',
+    await player.evaluate(v => !v.isConnected && v.paused) && await page.locator('#chat-header').isVisible());
+
+  // Two solid frames (green, blue) in a looping GIF.
+  const gif = Buffer.from('R0lGODlhJAAYAPAAACFcQwAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQAHgAAACwAAAAAJAAYAAACHISPqcvtD6OctNqLs968+w+G4kiW5omm6sq2RwEAIfkEAB4AAAAsAAAAACQAGACAeqL/AAAAAhyEj6nL7Q+jnLTai7PevPsPhuJIluaJpurKtkcBADs=', 'base64');
+  const picture = await send(`loop-${stamp}.gif`, 'image/gif', gif);
+  const animation = picture.locator('.animated-picture');
+  await animation.locator('img').waitFor();
+  check('animated pictures autoplay by default', await animation.locator('img').isVisible());
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await animation.locator('.media-badge').waitFor();
+  check('reduced motion shows the first frame', await animation.locator('canvas').evaluate(c =>
+    c.getContext('2d').getImageData(0, 0, 1, 1).data[1] === 92));
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await animation.locator('img').waitFor();
+  await page.click('#chat-header .back-btn');
+  await page.click('#btn-me');
+  const toggle = page.getByRole('switch', { name: 'Autoplay animated media' });
+  await toggle.click();
+  check('Autoplay animated media can be switched off', await toggle.getAttribute('aria-checked') === 'false');
+  await page.reload();
+  await openChat(page, 'Dr. Green');
+  await animation.locator('.media-badge').waitFor();
+  check('off persists after reload and shows a still with a play badge', await animation.locator('canvas').isVisible() &&
+    await animation.locator('img').count() === 0);
+  await animation.click();
+  check('tap plays the animation in place', await animation.locator('img').isVisible() && !await animation.locator('.media-badge').count());
+  await animation.click();
+  await page.waitForFunction(() => document.querySelector('#lightbox img')?.naturalWidth > 0);
+  await page.click('.lb-close');
+  check('image lightbox still opens and closes', await page.locator('#lightbox').isHidden());
+  // The same two solid frames encoded as WebP and PNG with an acTL chunk.
+  for (const [type, data] of [
+    ['webp', 'UklGRswAAABXRUJQVlA4WAoAAAACAAAAHwAAFwAAQU5JTQYAAAD/////AABBTk1GSgAAAAAAAAAAAB8AABcAACwBAAJWUDggMgAAABADAJ0BKiAAGAA+kUKcSiWjoqGoCACwEgllAMq0GHBeAAD+73Q7/zh3Z52dHvSXoAAAQU5NRk4AAAAAAAAAAAAfAAAXAAAsAQAAVlA4IDYAAADUAgCdASogABgAPpFCnEoCgIAAASCWUAy1qAAEBQUAAP7n5L/+Ic6HOhzMZ/XwBTxiiLvQAAA='],
+    ['png', 'iVBORw0KGgoAAAANSUhEUgAAACAAAAAYCAIAAAAUMWhjAAAACXBIWXMAAAABAAAAAQBPJcTWAAAACGFjVEwAAAACAAAAAPONk3AAAAAaZmNUTAAAAAAAAAAgAAAAGAAAAAAAAAAAAAEAAgAAlxofBAAAACZJREFUeJxjVIhyYqAlYKGp6aMWjFowasGoBaMWjFowasGoBVQDAGD+ARpo9+xyAAAAGmZjVEwAAAABAAAAIAAAABgAAAAAAAAAAAABAAIAAAxp9dAAAAArZmRBVAAAAAJ4nGOsXPCPgZaAhaamj1owasGoBaMWjFowasGoBaMWUA0AALIhAnVtexPoAAAAAElFTkSuQmCC'],
+  ]) {
+    const row = await send(`animation-${stamp}.${type}`, `image/${type}`, Buffer.from(data, 'base64'));
+    const preview = row.locator('.animated-picture');
+    await preview.locator('canvas').waitFor();
+    const paused = await preview.locator('.media-badge').isVisible() && !await preview.locator('img').count();
+    await preview.click();
+    check(`animated ${type} waits for a tap when autoplay is off`, paused && await preview.locator('img').isVisible());
+  }
+  check('media fits the phone without horizontal scrolling', await page.locator('#messages').evaluate(el => el.scrollWidth <= el.clientWidth));
+  check('no JS errors (video and motion)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── Radio: real, silent PCM, unique per run even on a persistent database ─
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const stamp = Date.now();
+  const names = [`first-${stamp}.wav`, `second-${stamp}.wav`];
+  await openChat(page, 'Our Group');
+  for (const [i, name] of names.entries()) {
+    const bytes = 8000 * 20;
+    const wav = Buffer.alloc(60 + bytes, 128);
+    wav.write('RIFF', 0);
+    wav.writeUInt32LE(wav.length - 8, 4);
+    wav.write('WAVEfmt ', 8);
+    wav.writeUInt32LE(16, 16);
+    wav.writeUInt16LE(1, 20);
+    wav.writeUInt16LE(1, 22);
+    wav.writeUInt32LE(8000, 24);
+    wav.writeUInt32LE(8000, 28);
+    wav.writeUInt16LE(1, 32);
+    wav.writeUInt16LE(8, 34);
+    wav.write('JUNK', 36);
+    wav.writeUInt32LE(8, 40);
+    wav.writeDoubleLE(stamp + i, 44);
+    wav.write('data', 52);
+    wav.writeUInt32LE(bytes, 56);
+    await page.setInputFiles('#file-input', { name, mimeType: 'audio/wav', buffer: wav });
+    await page.click('.modal-overlay.show .confirm-send');
+    await page.locator('.msg-row:not(.pending)').filter({ hasText: name }).locator('.radio-play').waitFor();
+    await page.waitForSelector('.modal-overlay', { state: 'detached' });
+  }
+  const bar = page.locator('.radio-bar');
+  const playing = () => page.waitForFunction(() => {
+    const audio = document.querySelector('audio');
+    return audio && !audio.paused && audio.currentTime > 0;
+  });
+  await page.locator('.msg-row').filter({ hasText: names[0] }).locator('.radio-play').click();
+  await playing();
+  check('an audio bubble starts one app-level Radio player', await bar.isVisible() &&
+    await page.locator('#main-view > audio').count() === 1 && (await bar.innerText()).includes(`Radio · ${names[0]}`));
+  check('Radio sits above the phone composer without covering it', await bar.evaluate(el => {
+    const radio = el.getBoundingClientRect();
+    const composer = document.querySelector('#composer').getBoundingClientRect();
+    return radio.width > 0 && radio.right <= innerWidth && radio.bottom <= composer.top && composer.bottom <= innerHeight + 1;
+  }));
+  await page.click('#chat-header .back-btn');
+  check('closing the conversation leaves Radio visible', await bar.isVisible());
+  await page.click('#btn-me');
+  await page.waitForSelector('.settings-screen.show');
+  await page.keyboard.press('Escape');
+  await openChat(page, 'Jack');
+  check('playback survives Settings and a chat switch', await bar.isVisible() && await page.locator('audio').evaluate(a => !a.paused));
+  await bar.focus();
+  await page.keyboard.press('Space');
+  check('Space pauses focused Radio', await page.locator('audio').evaluate(a => a.paused));
+  await page.keyboard.press('Space');
+  await playing();
+  await page.click('#chat-header .back-btn');
+  await openChat(page, 'Our Group');
+  await page.click('.chat-header-main');
+  const chatRadio = page.locator('.radio-chat:not(.hidden)');
+  await chatRadio.waitFor();
+  check('chat info offers the conversation queue', /Radio · this chat \(\d+\)/.test(await chatRadio.innerText()));
+  await chatRadio.click();
+  await page.click('.radio-title');
+  const sheet = page.locator('.radio-sheet');
+  await sheet.locator('.radio-queue button').filter({ hasText: names[0] }).click();
+  check('sheet lists tracks and names the current sender', await sheet.locator('h2').textContent() === names[0] &&
+    Boolean(await sheet.locator(':scope > span').textContent()) && await sheet.locator('.radio-queue button').count() >= 2);
+  await page.keyboard.press('Escape');
+  await playing();
+  // Let the browser emit a real ended event.
+  await page.locator('audio').evaluate(a => { a.currentTime = a.duration - 0.1; });
+  await page.waitForFunction(name => document.querySelector('.radio-title').textContent.includes(name), names[1]);
+  await playing();
+  check('ended advances Radio and Media Session', await page.evaluate(name =>
+    !navigator.mediaSession || navigator.mediaSession.metadata?.title === name, names[1]));
+  await bar.locator('[title="Previous"]').click();
+  await playing();
+  check('previous returns to the preceding file', (await bar.innerText()).includes(names[0]));
+  await bar.locator('[title="Next"]').click();
+  await playing();
+  check('next selects the following file', (await bar.innerText()).includes(names[1]));
+  await bar.locator('[title="Pause"]').click();
+  await page.locator('.radio-seek').evaluate(input => {
+    input.value = '7';
+    input.dispatchEvent(new Event('input'));
+    document.querySelector('audio').volume = 0.4;
+  });
+  await page.waitForFunction(() => JSON.parse(localStorage.getItem('chatpulse.radio.v1')).volume === 0.4);
+  const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('chatpulse.radio.v1')));
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector('audio')?.readyState >= 1);
+  const restored = await page.locator('audio').evaluate(a => ({
+    paused: a.paused, position: a.currentTime, volume: a.volume,
+    saved: JSON.parse(localStorage.getItem('chatpulse.radio.v1')),
+  }));
+  check('reload restores the paused queue, track, seek position and volume', restored.paused &&
+    Math.abs(restored.position - 7) < 0.25 && restored.volume === 0.4 && saved.index === restored.saved.index &&
+    JSON.stringify(saved.queue) === JSON.stringify(restored.saved.queue) && (await bar.innerText()).includes(names[1]));
+  await bar.locator('[title="Play"]').click();
+  await playing();
+  await bar.locator('[title="Close Radio"]').click();
+  check('close stops and hides Radio', await bar.isHidden() && await page.locator('audio').evaluate(a => a.paused && !a.src));
+  check('no JS errors (Radio)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
 // ── bubble chain geometry ────────────────────────────────────────────────
 {
   const { ctx, page, errors } = await session(390, 844);
@@ -1074,6 +1843,47 @@ const openChat = async (page, name) => {
   await ctx.close();
 }
 
+
+// ── reconnect: two live clients, a real socket cut, more than one page ──
+{
+  const a = await session(390, 844);
+  const b = await session(390, 844);
+  await Promise.all([openChat(a.page, 'Someone'), openChat(b.page, 'Someone')]);
+  const prefix = `catch-up-${Date.now()}-`;
+  const before = await a.page.evaluate(async () => {
+    const { socket } = await window.appModule('ws');
+    const { store } = await window.appModule('store');
+    const chat = store.activeChat();
+    const cursor = Math.max(0, ...chat.messages.map(m => m.id));
+    const closed = new Promise(resolve => socket.ws.addEventListener('close', () => resolve(), { once: true }));
+    socket.close();
+    await closed;
+    return { chatId: chat.id, cursor };
+  });
+  const count = 65;
+  await b.page.evaluate(async ({ prefix, count }) => {
+    const { socket } = await window.appModule('ws');
+    const { store } = await window.appModule('store');
+    const cid = store.state.activeChatId;
+    for (let i = 0; i < count; i++) {
+      if (i && i % 25 === 0) await new Promise(resolve => setTimeout(resolve, 1100));
+      socket.send({ t: 'msg.send', cid, tempId: prefix + i, text: prefix + i });
+    }
+  }, { prefix, count });
+  const rows = page => page.locator('#messages .msg-content').filter({ hasText: prefix });
+  await rows(b.page).nth(count - 1).waitFor();
+  check('disconnected client missed more than a page', await rows(a.page).count() === 0);
+  const resync = a.page.waitForResponse(r => r.url().endsWith(`/api/chats/${before.chatId}/messages?since=${before.cursor}`));
+  await a.page.evaluate(async () => (await window.appModule('ws')).socket.connect());
+  const result = await (await resync).json();
+  await rows(a.page).nth(count - 1).waitFor();
+  const restored = await rows(a.page).allTextContents();
+  check('reconnect uses the last real id and restores every message exactly once in order',
+    result.messages.length === count && !result.hasMore && restored.length === count &&
+    restored.every((text, i) => text === prefix + i), `${restored.length} messages`);
+  check('no JS errors (reconnect)', !a.errors.length && !b.errors.length, [...a.errors, ...b.errors].join(' | '));
+  await Promise.all([a.ctx.close(), b.ctx.close()]);
+}
 
 // ── emoji: broad set + recents ──────────────────────────────────────────
 {
@@ -1250,6 +2060,113 @@ const openChat = async (page, name) => {
   check('Edit unwinds two rows and grows the picture', open.h > 150 && open.rows === 2 && open.avatar > 70, JSON.stringify({ h: open.h, avatar: open.avatar }));
   check('Apply starts disabled in both rows', open.applies.every(Boolean), JSON.stringify(open.applies));
   check('no JS errors (settings)', errors.length === 0, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── An open chat reacts to the same file.expired event as pool eviction ───
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const name = `temporary-${Date.now()}.txt`;
+  const caption = `lifetime ${Date.now()}`;
+  await openChat(page, 'Buddy');
+  await page.setInputFiles('#file-input', { name, mimeType: 'text/plain', buffer: Buffer.from(name) });
+  check('a document defaults to My cloud with two choices',
+    await page.locator('.file-lifetime button').count() === 2 &&
+    await page.locator('.file-lifetime [aria-pressed=true]').textContent() === 'My cloud');
+  await page.getByRole('button', { name: 'Temporary' }).click();
+  await page.fill('.send-file-caption', caption);
+  const upload = page.waitForResponse(r => r.url().endsWith('/api/upload'));
+  await page.click('.confirm-send');
+  const { file } = await (await upload).json();
+  const row = page.locator('.msg-row:not(.pending)').filter({ hasText: caption });
+  await row.waitFor();
+  check('selected temporary lifetime reaches the server and bubble', file.temporary && await row.locator('.temporary-chip').isVisible());
+  await ctx.request.delete(`${BASE}/api/library/${file.id}`, { headers: { authorization: `Bearer ${auth.token}` } });
+  await row.locator('.file-unavailable').waitFor();
+  check('file.expired replaces an open temporary bubble with only the tile and caption',
+    await row.locator('.temporary-chip, .file-name, .file-size, img').count() === 0 &&
+    await row.locator('.file-unavailable').textContent() === 'File unavailable');
+  check('no JS errors (file lifetime)', !errors.length, errors.join(' | '));
+  await ctx.close();
+}
+
+// ── My cloud: a file shared in chat and uploaded from Settings ────────────
+{
+  const { ctx, page, errors } = await session(390, 844);
+  const name = `library-${Date.now()}.txt`;
+  const file = { name, mimeType: 'text/plain', buffer: Buffer.from(`contents of ${name}`) };
+  await openChat(page, 'Buddy');
+  await page.setInputFiles('#file-input', file);
+  await page.fill('.send-file-caption', `caption ${Date.now()}`);
+  const uploaded = page.waitForResponse(r => r.url().endsWith('/api/upload'));
+  await page.press('.send-file-caption', 'Enter');
+  const { file: sent } = await (await uploaded).json();
+  await page.locator('.msg-row:not(.pending) .file-name').filter({ hasText: name }).waitFor();
+  const desktop = await session(1280, 900);
+  await openChat(desktop.page, 'Buddy');
+  await desktop.page.locator('.file-name').filter({ hasText: name }).click({ button: 'right' });
+  await desktop.page.locator('.ctx-menu').getByText('Reply', { exact: true }).click();
+  const reply = desktop.page.locator('#reply-bar .reply-info');
+  const preview = desktop.page.locator('.chat-item.active .chat-item-preview');
+  await reply.filter({ hasText: name }).waitFor();
+  await preview.filter({ hasText: name }).waitFor();
+  const headers = { authorization: `Bearer ${auth.token}` };
+  const temp = `temp-${name}`;
+  const uploadTemp = await ctx.request.post(`${BASE}/api/upload`, { headers, multipart: {
+    lifetime: 'temporary', file: { ...file, name: temp, buffer: Buffer.from(temp) },
+  } });
+  const { file: temporary } = await uploadTemp.json();
+  await page.click('#chat-header .back-btn');
+  await page.click('#btn-me');
+  await page.getByText('My cloud', { exact: true }).click();
+  const row = page.locator(`.library-file[data-file-id="${sent.id}"]`);
+  await row.waitFor();
+  const usage = page.locator('.library-usage progress').first();
+  const before = await usage.evaluate(el => el.value);
+  check('My cloud opens with usage and a shared file', await row.isVisible() && before >= file.buffer.length);
+  const promoted = page.locator(`.library-file[data-file-id="${temporary.id}"]`);
+  await promoted.getByRole('button', { name: 'Keep' }).click();
+  await promoted.locator('.temporary-chip').waitFor({ state: 'detached' });
+  check('Keep moves a temporary row to My cloud and updates usage', await promoted.isVisible() &&
+    !await promoted.getByRole('button', { name: 'Keep' }).count() && await usage.evaluate(el => el.value) === before + temp.length);
+  await ctx.request.delete(`${BASE}/api/library/${temporary.id}`, { headers });
+  await promoted.waitFor({ state: 'detached' });
+  check('remote deletion refreshes an open library', await usage.evaluate(el => el.value) === before);
+  const extra = `kept-${name}`;
+  await page.setInputFiles('#library-upload', { ...file, name: extra, buffer: Buffer.from(extra) });
+  const kept = page.locator('.library-file').filter({ hasText: extra });
+  await kept.waitFor();
+  check('library upload is kept and updates usage', await kept.locator('.temporary-chip').count() === 0 &&
+    await usage.evaluate(el => el.value) === before + extra.length);
+  check('cloud list fits a phone', await page.locator('.library .set-scroll').evaluate(el => el.scrollWidth <= el.clientWidth));
+  const download = page.waitForEvent('download');
+  await kept.getByRole('button', { name: 'Download' }).click();
+  check('library download keeps its filename', (await download).suggestedFilename() === extra);
+  await kept.getByRole('button', { name: 'Delete' }).click();
+  await page.click('.confirm-delete');
+  await kept.waitFor({ state: 'detached' });
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.waitForSelector('.modal-overlay.show .confirm-delete');
+  check('Delete asks before removing the file', await row.isVisible());
+  await page.keyboard.press('Escape');
+  await page.waitForSelector('.modal-overlay', { state: 'detached' });
+  check('Escape cancels just the confirmation', await row.isVisible());
+  await row.getByRole('button', { name: 'Delete' }).click();
+  await page.click('.confirm-delete');
+  await row.waitFor({ state: 'detached' });
+  check('Delete removes the row and reduces usage', await usage.evaluate(el => el.value) === before - file.buffer.length);
+  await reply.filter({ hasText: 'File unavailable' }).waitFor();
+  check('an open reply and chat preview lose the expired filename', (await preview.innerText()).includes('File unavailable') &&
+    !(await desktop.page.locator('#main-view').innerText()).includes(name));
+  check('no JS errors (live deletion)', !desktop.errors.length, desktop.errors.join(' | '));
+  await desktop.ctx.close();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await openChat(page, 'Buddy');
+  const tile = page.locator('.msg-row .file-unavailable').last();
+  check('attachment disappears from cached history and leaves a generic tile',
+    await tile.textContent() === 'File unavailable' && !(await page.locator('#messages').innerText()).includes(name));
+  check('no JS errors (My cloud)', !errors.length, errors.join(' | '));
   await ctx.close();
 }
 

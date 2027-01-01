@@ -1,14 +1,15 @@
 import { store } from '../store';
 import { authedFileUrl } from '../api';
+import { isDesktop } from '../client';
+import { closeDesktopNotice, closeDesktopNotices, desktopNotice } from './desktop-notifications';
+import { disablePush, syncPush, updatePushSound } from '../push';
 import type { UIChat, UIMessage, MemberInfo } from '../types';
 
 /**
  * Notifications for the "tab is alive" case.
  *
- * No Web Push here: the socket already delivers the message, so the page knows
- * about it and asks the service worker to show an OS notification. That means
- * no VAPID keys, no subscriptions, no server changes — and it stops working the
- * moment the tab is closed, which is the trade we chose.
+ * A live socket handles this path. When there are no live sockets, opted-in
+ * devices instead receive a count-only Web Push in sw.js.
  *
  * Rules (agreed 2026-12-13):
  *  - nothing when the message's chat is the one you are looking at
@@ -53,6 +54,11 @@ export function notifyPrefs(): NotifyPrefs {
 
 export function setNotifyPrefs(patch: Partial<NotifyPrefs>): NotifyPrefs {
   prefs = { ...prefs, ...patch };
+  if (patch.enabled === false) {
+    closeDesktopNotices();
+    void disablePush().catch(() => {});
+  }
+  if (patch.sound) void updatePushSound(patch.sound !== 'os').catch(() => {});
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(prefs));
   } catch {
@@ -73,7 +79,7 @@ let registrationPromise: Promise<ServiceWorkerRegistration | null> | null = null
 export function ensureNotifications(): Promise<ServiceWorkerRegistration | null> {
   if (!registrationPromise) {
     registrationPromise = (async () => {
-      if (!('serviceWorker' in navigator)) return null;
+      if (isDesktop || !('serviceWorker' in navigator)) return null;
       try {
         registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         return registration;
@@ -260,27 +266,32 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
   if (notifyPermission() !== 'granted') return;
   if (someoneElseIsViewing(chat.id)) return;
 
+  const sender = senderOf(chat, msg);
+  const isGroup = chat.type === 'group';
+  const title = isGroup ? (chat.name ?? 'Group') : (sender?.displayName ?? 'New message');
+  const media = msg.kind === 'image' ? 'Photo' : msg.kind === 'file' ? 'File' : null;
+  const preview = media ?? msg.text ?? '';
+  if (isDesktop) {
+    if (desktopNotice(chat.id, title, prefs.showText ? preview : '', prefs.sound !== 'os') && prefs.sound === 'tab') ding();
+    return;
+  }
+
   const reg = registration ?? (await ensureNotifications());
   if (!reg) return;
 
   const tag = tagFor(chat.id);
 
   // a burst collapses into one notification: count what is already on screen
-  let onScreen = 0;
+  let previous = 0;
   try {
-    onScreen = (await reg.getNotifications({ tag })).length;
+    const [existing] = await reg.getNotifications({ tag });
+    if (existing) previous = existing.data?.count ?? counts.get(chat.id) ?? 1;
   } catch {
-    onScreen = counts.has(chat.id) ? 1 : 0;
+    previous = counts.get(chat.id) ?? 0;
   }
-  const count = onScreen > 0 ? (counts.get(chat.id) ?? 1) + 1 : 1;
+  const count = previous + 1;
   counts.set(chat.id, count);
 
-  const sender = senderOf(chat, msg);
-  const isGroup = chat.type === 'group';
-  const title = isGroup ? (chat.name ?? 'Group') : (sender?.displayName ?? 'New message');
-
-  const media = msg.kind === 'image' ? 'Photo' : msg.kind === 'file' ? 'File' : null;
-  const preview = media ?? msg.text ?? '';
   const body =
     count > 1 || !prefs.showText
       ? `${count} new message${count === 1 ? '' : 's'}`
@@ -296,8 +307,8 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
       silent: prefs.sound !== 'os',
       icon: iconUrl,
       // not in every lib.dom yet; Chrome/Firefox accept it, others ignore it
-      badges: [FALLBACK_BADGE],
-      data: { chatId: chat.id },
+      badge: FALLBACK_BADGE,
+      data: { chatId: chat.id, count },
     } as NotificationOptions & { renotify?: boolean };
     await reg.showNotification(title, options);
   } catch {
@@ -309,6 +320,7 @@ export async function notifyMessage(chat: UIChat, msg: UIMessage): Promise<void>
 
 /** Close this conversation's notification — you are looking at it now. */
 export async function closeForChat(chatId: number): Promise<void> {
+  if (isDesktop) return closeDesktopNotice(chatId);
   counts.delete(chatId);
   const reg = registration ?? (await ensureNotifications());
   if (!reg || typeof reg.getNotifications !== 'function') return;
@@ -332,7 +344,10 @@ export function initNotifications(): void {
   if (started) return;
   started = true;
 
-  void ensureNotifications();
+  const userId = store.state.session?.user.id;
+  if (isDesktop) window.addEventListener('pagehide', closeDesktopNotices);
+  else if (userId) void ensureNotifications().then(() =>
+    syncPush(userId, prefs.enabled && notifyPermission() === 'granted')).catch(() => {});
 
   if (typeof BroadcastChannel !== 'undefined') {
     channel = new BroadcastChannel('chatpulse-notify');

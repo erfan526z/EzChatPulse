@@ -1,5 +1,5 @@
 import type { Db } from '../db.js';
-import { messageRowToDTO, type MessageDTO, type MessageRow } from './messages.js';
+import { MESSAGE_COLUMNS, messageRowToDTO, type MessageDTO, type MessageRow } from './messages.js';
 
 /**
  * Full-text search over the messages a user can actually see.
@@ -39,12 +39,10 @@ export function toMatchExpression(query: string): string | null {
 }
 
 const HIT_SELECT = `
-  SELECT m.id, m.chat_id, m.sender_id, m.kind, m.text, m.reply_to, m.created_at,
-         m.edited_at, m.deleted_at,
-         f.id AS f_id, f.name AS f_name, f.mime AS f_mime, f.size AS f_size,
-         c.type AS c_type, c.name AS c_name
+  SELECT ${MESSAGE_COLUMNS}, c.type AS c_type, c.name AS c_name
     FROM messages_fts
     JOIN messages m ON m.id = messages_fts.rowid
+    LEFT JOIN users u ON u.id = m.sender_id
     LEFT JOIN files f ON f.id = m.file_id
     JOIN chats c ON c.id = m.chat_id
     JOIN chat_members cm ON cm.chat_id = m.chat_id AND cm.user_id = @viewer

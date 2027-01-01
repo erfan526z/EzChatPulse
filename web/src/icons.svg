@@ -177,6 +177,18 @@
     <path d="M4.2 7h15.6M4.2 12h15.6M4.2 17h15.6" fill="none" stroke="currentColor"/>
   </symbol>
 
+  <symbol id="i-play" viewBox="0 0 24 24">
+    <path d="M6 4.5a1 1 0 0 1 1.5-.86l13 7.5a1 1 0 0 1 0 1.72l-13 7.5A1 1 0 0 1 6 19.5Z" fill="none" stroke="currentColor"/>
+  </symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24">
+    <path d="M8 4v16M16 4v16" fill="none" stroke="currentColor"/>
+  </symbol>
+  <symbol id="i-previous" viewBox="0 0 24 24">
+    <path d="M5 5v14M19 5 8 12l11 7Z" fill="none" stroke="currentColor"/>
+  </symbol>
+  <symbol id="i-next" viewBox="0 0 24 24">
+    <path d="M19 5v14M5 5l11 7-11 7Z" fill="none" stroke="currentColor"/>
+  </symbol>
   <symbol id="i-back" viewBox="0 0 24 24">
     <g transform="translate(0.6 0)"><path d="M14.6 5.6 8.2 12l6.4 6.4" fill="none" stroke="currentColor"/></g>
   </symbol>

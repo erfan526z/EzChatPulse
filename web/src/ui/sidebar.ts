@@ -12,6 +12,7 @@ import type { UIChat, UIMessage, UserDTO } from '../types';
 
 function previewText(m: UIMessage | null): string {
   if (!m) return 'No messages yet';
+  if (m.fileExpired) return 'File unavailable';
   if (m.kind === 'image') return '📷 Photo';
   if (m.kind === 'file') return `📎 ${m.file?.name ?? 'File'}`;
   return m.text ?? '';
@@ -119,7 +120,7 @@ export function mountSidebar(onSelect: (chatId: number) => void): void {
       chats
         .map(
           (c) =>
-            `${c.id}:${c.lastMessage?.id ?? 0}:${c.unread}:${c.members
+            `${c.id}:${c.lastMessage?.id ?? 0}:${c.lastMessage?.fileExpired ?? false}:${c.unread}:${c.members
               // name + avatar belong in the key: a profile change from another
               // member must repaint the row, not just the header
               .map((m) => `${m.userId}:${m.displayName}:${m.avatarUrl ?? ''}${m.online ? '+on' : ''}`)
