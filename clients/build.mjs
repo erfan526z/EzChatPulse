@@ -78,8 +78,11 @@ function windows() {
   header.writeUInt32LE(header.length, 18);
   write(join(dir, 'obj/app.ico'), Buffer.concat([header, image]));
   write(join(dir, 'obj/Client.g.cs'), `internal static class Client { public const string Origin = "${origin}"; }\n`);
+  // The packages lock file pins the exact versions; locked mode itself is off
+  // because the .NET 10 SDK on Windows infers a runtime identifier, which makes
+  // the RID-less lock file from this repository fail NU1004.
   run('dotnet', ['build', 'EzChatPulse.csproj', '-c', 'Release', '-p:Version=' + version,
-    '-p:RestoreLockedMode=true', '-o', pkg], dir);
+    '-p:RestorePackagesWithLockFile=true', '-o', pkg], dir);
   const zip = join(out, `${name}-windows-x64.zip`);
   const files = ['EzChatPulse.exe', 'EzChatPulse.exe.config', 'Microsoft.Web.WebView2.Core.dll',
     'Microsoft.Web.WebView2.WinForms.dll', 'runtimes', 'WebView2', 'LICENSE.txt'];

@@ -123,7 +123,13 @@ jobs:
           gradle-version: '8.14.3'
           cache-disabled: true
       - if: matrix.target == 'android'
-        run: sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+        name: Install the Android platform and build tools
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$sdk/cmdline-tools/latest/bin:$sdk/tools/bin:$PATH"
+          command -v sdkmanager
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install 'platforms;android-36' 'build-tools;36.0.0'
       - if: matrix.target == 'linux'
         name: Install system WebKit and test display
         run: |
@@ -138,6 +144,9 @@ jobs:
           desktop-file-validate clients/linux/org.ezchatpulse.Client.desktop
           dpkg-deb --info clients/dist/*.deb
           tar -tzf clients/dist/*.tar.gz
+          # Ubuntu 24.04 restricts unprivileged user namespaces, which breaks
+          # bubblewrap inside WebKit's sandbox (the test asserts it is on).
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           xvfb-run -a dbus-run-session -- /usr/bin/python3 -I clients/tests/linux.py
       - if: matrix.target == 'windows'
         name: Verify the packaged Windows application
@@ -170,7 +179,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - run: sdkmanager 'build-tools;36.0.0'
+      - name: Install the Android build tools
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export PATH="$sdk/cmdline-tools/latest/bin:$sdk/tools/bin:$PATH"
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager --install 'build-tools;36.0.0'
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: client-android
